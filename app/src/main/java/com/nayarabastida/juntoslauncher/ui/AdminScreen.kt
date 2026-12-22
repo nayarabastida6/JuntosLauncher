@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -41,7 +43,9 @@ import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -57,6 +61,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,11 +70,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,10 +85,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nayarabastida.juntoslauncher.FavoriteContact
+import com.nayarabastida.juntoslauncher.InstalledAppInfo
 import com.nayarabastida.juntoslauncher.LauncherPreferences
 import com.nayarabastida.juntoslauncher.LauncherSampleData
 import com.nayarabastida.juntoslauncher.MedicineAlarmScheduler
 import com.nayarabastida.juntoslauncher.MedicineReminder
+import com.nayarabastida.juntoslauncher.RadioStation
 import com.nayarabastida.juntoslauncher.ui.theme.CardBorder
 import com.nayarabastida.juntoslauncher.ui.theme.CardSurface
 import com.nayarabastida.juntoslauncher.ui.theme.DangerRed
@@ -93,13 +102,18 @@ import com.nayarabastida.juntoslauncher.ui.theme.StatusOkInk
 import com.nayarabastida.juntoslauncher.ui.theme.StatusWarnBg
 import com.nayarabastida.juntoslauncher.ui.theme.StatusWarnInk
 import com.nayarabastida.juntoslauncher.ui.theme.WarmBackground
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.UUID
 
 /**
  * Pantalla de administración protegida por PIN para familiares o cuidadores:
- * - Estado de lanzador predeterminado y acceso a Ajustes del sistema
- * - Gestor de contactos y favoritos (los 3 primeros favoritos salen en Inicio)
- * - Módulo opcional de Recordatorios de medicinas (desactivado por defecto)
+ * - Estado de lanzador predeterminado y acceso a Ajustes del sistema (sin Device Owner)
+ * - Gestor de contactos y favoritos
+ * - Módulo opcional de Recordatorios de medicinas
+ * - Gestor de emisoras de RADIO (Fase 3)
+ * - Selector de aplicaciones y juegos aprobados para MÁS COSAS (Fase 3)
  * - Cambio de PIN de administración
  */
 @Composable
@@ -144,7 +158,7 @@ fun AdminScreen(
     }
 
     // -------------------------------------------------------------------------
-    // ESTADO DEL MÓDULO DE MEDICINAS (SIN CAMBIOS EN SU LÓGICA)
+    // ESTADO DEL MÓDULO DE MEDICINAS
     // -------------------------------------------------------------------------
     var medicinesEnabled by remember {
         mutableStateOf(
@@ -188,6 +202,83 @@ fun AdminScreen(
     var medNoteInput by remember { mutableStateOf("") }
     var medFormFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
+    fun clearMedicineForm() {
+        editingMedicineId = null
+        medNameInput = ""
+        medHourInput = 9
+        medMinuteInput = 0
+        medNoteInput = ""
+    }
+
+    // -------------------------------------------------------------------------
+    // ESTADO DE EMISORAS DE RADIO (FASE 3)
+    // -------------------------------------------------------------------------
+    var radioStationsList by remember {
+        mutableStateOf(
+            if (isInspectionMode) LauncherSampleData.defaultRadioStations
+            else LauncherPreferences.getRadioStations(context)
+        )
+    }
+    var editingStationId by remember { mutableStateOf<String?>(null) }
+    var stationNameInput by remember { mutableStateOf("") }
+    var stationUrlInput by remember { mutableStateOf("") }
+    var stationSubtitleInput by remember { mutableStateOf("") }
+    var stationFormFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    fun clearStationForm() {
+        editingStationId = null
+        stationNameInput = ""
+        stationUrlInput = ""
+        stationSubtitleInput = ""
+    }
+
+    // -------------------------------------------------------------------------
+    // ESTADO DE APPS Y JUEGOS APROBADOS EN MÁS COSAS (FASE 3)
+    // -------------------------------------------------------------------------
+    var installedApps by remember {
+        mutableStateOf(
+            if (isInspectionMode) {
+                listOf(
+                    InstalledAppInfo("com.ejemplo.brisca", "La Brisca", null),
+                    InstalledAppInfo("com.ejemplo.ajedrez", "Ajedrez", null)
+                )
+            } else {
+                emptyList()
+            }
+        )
+    }
+    var isLoadingApps by remember { mutableStateOf(!isInspectionMode) }
+    var approvedPackages by remember {
+        mutableStateOf(
+            if (isInspectionMode) setOf("com.ejemplo.brisca")
+            else LauncherPreferences.getApprovedAppPackages(context)
+        )
+    }
+    var appSearchQuery by remember { mutableStateOf("") }
+    var appsRefreshSignal by remember { mutableIntStateOf(0) }
+
+    val filteredApps = remember(installedApps, appSearchQuery) {
+        val query = appSearchQuery.trim().lowercase(Locale("es", "ES"))
+        if (query.isEmpty()) {
+            installedApps
+        } else {
+            installedApps.filter {
+                it.label.lowercase(Locale("es", "ES")).contains(query) ||
+                        it.packageName.lowercase(Locale.ROOT).contains(query)
+            }
+        }
+    }
+
+    if (!isInspectionMode) {
+        LaunchedEffect(appsRefreshSignal) {
+            isLoadingApps = true
+            installedApps = withContext(Dispatchers.IO) {
+                LauncherPreferences.loadLaunchableApps(context)
+            }
+            isLoadingApps = false
+        }
+    }
+
     // -------------------------------------------------------------------------
     // ESTADO DE CAMBIO DE PIN
     // -------------------------------------------------------------------------
@@ -211,6 +302,7 @@ fun AdminScreen(
                                 Manifest.permission.POST_NOTIFICATIONS
                             ) == PackageManager.PERMISSION_GRANTED
                         }
+                    appsRefreshSignal++
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -218,14 +310,6 @@ fun AdminScreen(
                 lifecycleOwner.lifecycle.removeObserver(observer)
             }
         }
-    }
-
-    fun clearMedicineForm() {
-        editingMedicineId = null
-        medNameInput = ""
-        medHourInput = 9
-        medMinuteInput = 0
-        medNoteInput = ""
     }
 
     Surface(
@@ -316,7 +400,7 @@ fun AdminScreen(
                         }
                     }
 
-                    // 2. Accesos directos a Ajustes del sistema
+                    // 2. Configuración del sistema (sin Device Owner ni alterar la barra superior)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
@@ -362,15 +446,28 @@ fun AdminScreen(
                                 Icon(imageVector = Icons.Rounded.Settings, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Abrir Ajustes de Android",
+                                    text = "Abrir Ajustes del sistema",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = WarmBackground,
+                                border = BorderStroke(1.dp, CardBorder)
+                            ) {
+                                Text(
+                                    text = "Nota: La barra superior de notificaciones del sistema se deja por defecto para evitar conflictos o comportamientos inesperados al abrir otras aplicaciones o juegos.",
+                                    fontSize = 13.sp,
+                                    color = InkSecondary,
+                                    modifier = Modifier.padding(12.dp)
                                 )
                             }
                         }
                     }
 
-                    // 3. Sección: Contactos y favoritos (editable localmente en SharedPreferences)
+                    // 3. Sección: Contactos y favoritos
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
@@ -406,14 +503,13 @@ fun AdminScreen(
                                 }
                             }
 
-                            // Texto de ayuda explicando la regla de los 3 primeros favoritos
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = WarmBackground,
                                 border = BorderStroke(1.dp, CardBorder)
                             ) {
                                 Text(
-                                    text = "Los 3 primeros contactos marcados como favoritos («Mostrar en pantalla principal») son los que aparecerán arriba en la pantalla de Inicio para mantener botones grandes y claros. Todos los contactos saldrán en la agenda de LLAMAR y en PREGUNTAR.",
+                                    text = "Los 3 primeros contactos marcados como favoritos («Mostrar en pantalla principal») son los que aparecerán arriba en la pantalla de Inicio. Todos los contactos saldrán en LLAMAR y en PREGUNTAR.",
                                     fontSize = 14.sp,
                                     color = InkSecondary,
                                     modifier = Modifier.padding(12.dp)
@@ -459,7 +555,7 @@ fun AdminScreen(
                             OutlinedTextField(
                                 value = contactRelationInput,
                                 onValueChange = { contactRelationInput = it },
-                                label = { Text("Parentesco o nota opcional (ej. Hijo, Médico)") },
+                                label = { Text("Parentesco o nota opcional (ej. Hija, Médico)") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -610,10 +706,9 @@ fun AdminScreen(
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     contactsList.forEach { contact ->
-                                        val isShownOnHome = contact.id in topThreeFavoriteIds
                                         ContactAdminRow(
                                             contact = contact,
-                                            isShownOnHome = isShownOnHome,
+                                            isShownOnHome = contact.id in topThreeFavoriteIds,
                                             onToggleFavorite = { checked ->
                                                 val updated = contact.copy(isFavorite = checked)
                                                 contactsList = LauncherPreferences.upsertContact(
@@ -649,7 +744,317 @@ fun AdminScreen(
                         }
                     }
 
-                    // 4. Módulo de Recordatorios de Medicinas (desactivado por defecto)
+                    // 4. Sección: Aplicaciones y juegos en MÁS COSAS (Fase 3)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        color = CardSurface,
+                        border = BorderStroke(1.5.dp, CardBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Apps,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Aplicaciones y juegos en MÁS COSAS",
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkPrimary
+                                    )
+                                    Text(
+                                        text = "${approvedPackages.size} aprobadas para mostrarse al usuario",
+                                        fontSize = 14.sp,
+                                        color = InkSecondary
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = "Marca las aplicaciones o juegos instalados (por ejemplo, La Brisca) que quieres que aparezcan dentro de MÁS COSAS.",
+                                fontSize = 14.sp,
+                                color = InkSecondary
+                            )
+
+                            OutlinedTextField(
+                                value = appSearchQuery,
+                                onValueChange = { appSearchQuery = it },
+                                label = { Text("Buscar aplicación o juego") },
+                                leadingIcon = {
+                                    Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            when {
+                                isLoadingApps -> {
+                                    Text(
+                                        text = "Cargando aplicaciones instaladas…",
+                                        fontSize = 15.sp,
+                                        color = InkSecondary
+                                    )
+                                }
+                                filteredApps.isEmpty() -> {
+                                    Text(
+                                        text = "No se encontraron aplicaciones con ese nombre.",
+                                        fontSize = 15.sp,
+                                        color = InkSecondary
+                                    )
+                                }
+                                else -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        filteredApps.forEach { app ->
+                                            val isApproved = app.packageName in approvedPackages
+                                            ApprovedAppAdminRow(
+                                                app = app,
+                                                isApproved = isApproved,
+                                                onToggleApproved = { checked ->
+                                                    approvedPackages = LauncherPreferences.setAppApproved(
+                                                        context = context,
+                                                        packageName = app.packageName,
+                                                        approved = checked
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Sección: Emisoras de RADIO (Fase 3)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        color = CardSurface,
+                        border = BorderStroke(1.5.dp, CardBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Radio,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "Emisoras de radio",
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkPrimary
+                                    )
+                                    Text(
+                                        text = "${radioStationsList.count { it.isEnabled }} activas de ${radioStationsList.size} guardadas",
+                                        fontSize = 14.sp,
+                                        color = InkSecondary
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = if (editingStationId == null) {
+                                    "Añadir nueva emisora"
+                                } else {
+                                    "Editando emisora seleccionada"
+                                },
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = InkPrimary
+                            )
+
+                            OutlinedTextField(
+                                value = stationNameInput,
+                                onValueChange = {
+                                    stationNameInput = it
+                                    stationFormFeedback = null
+                                },
+                                label = { Text("Nombre (ej. RNE Nacional)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            OutlinedTextField(
+                                value = stationUrlInput,
+                                onValueChange = {
+                                    stationUrlInput = it
+                                    stationFormFeedback = null
+                                },
+                                label = { Text("URL de emisión (https://...)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            OutlinedTextField(
+                                value = stationSubtitleInput,
+                                onValueChange = { stationSubtitleInput = it },
+                                label = { Text("Descripción opcional (ej. Música y noticias)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if (stationFormFeedback != null) {
+                                val (isOk, msg) = stationFormFeedback!!
+                                Text(
+                                    text = msg,
+                                    color = if (isOk) StatusOkInk else DangerRed,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (editingStationId != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            clearStationForm()
+                                            stationFormFeedback = null
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(52.dp),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ) {
+                                        Text("Cancelar", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        val cleanName = stationNameInput.trim()
+                                        val cleanUrl = stationUrlInput.trim()
+                                        val isValidUrl = cleanUrl.startsWith("https://", ignoreCase = true) ||
+                                                cleanUrl.startsWith("http://", ignoreCase = true)
+
+                                        when {
+                                            cleanName.isBlank() -> {
+                                                stationFormFeedback =
+                                                    false to "Escribe el nombre de la emisora."
+                                            }
+                                            !isValidUrl -> {
+                                                stationFormFeedback =
+                                                    false to "La URL debe empezar por https:// o http://"
+                                            }
+                                            else -> {
+                                                val targetId =
+                                                    editingStationId ?: UUID.randomUUID().toString()
+                                                val existing =
+                                                    radioStationsList.firstOrNull { it.id == targetId }
+                                                val updatedStation = RadioStation(
+                                                    id = targetId,
+                                                    name = cleanName,
+                                                    streamUrl = cleanUrl,
+                                                    subtitle = stationSubtitleInput.trim(),
+                                                    isEnabled = existing?.isEnabled ?: true
+                                                )
+
+                                                radioStationsList = LauncherPreferences.upsertRadioStation(
+                                                    context,
+                                                    updatedStation
+                                                )
+                                                val wasEditing = editingStationId != null
+                                                clearStationForm()
+                                                stationFormFeedback = true to if (wasEditing) {
+                                                    "Emisora actualizada."
+                                                } else {
+                                                    "Emisora añadida correctamente."
+                                                }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (editingStationId == null) {
+                                            "Guardar emisora"
+                                        } else {
+                                            "Guardar cambios"
+                                        },
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = CardBorder)
+
+                            Text(
+                                text = "Emisoras guardadas (${radioStationsList.size})",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = InkPrimary
+                            )
+
+                            if (radioStationsList.isEmpty()) {
+                                Text(
+                                    text = "No hay emisoras guardadas.",
+                                    fontSize = 15.sp,
+                                    color = InkSecondary
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    radioStationsList.forEach { station ->
+                                        RadioStationAdminRow(
+                                            station = station,
+                                            onToggleEnabled = { checked ->
+                                                val updated = station.copy(isEnabled = checked)
+                                                radioStationsList = LauncherPreferences.upsertRadioStation(
+                                                    context,
+                                                    updated
+                                                )
+                                            },
+                                            onEdit = {
+                                                editingStationId = station.id
+                                                stationNameInput = station.name
+                                                stationUrlInput = station.streamUrl
+                                                stationSubtitleInput = station.subtitle
+                                                stationFormFeedback = null
+                                            },
+                                            onDelete = {
+                                                radioStationsList = LauncherPreferences.deleteRadioStation(
+                                                    context,
+                                                    station.id
+                                                )
+                                                if (editingStationId == station.id) {
+                                                    clearStationForm()
+                                                }
+                                                stationFormFeedback = null
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 6. Módulo de Recordatorios de Medicinas (desactivado por defecto)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
@@ -993,7 +1398,7 @@ fun AdminScreen(
                         }
                     }
 
-                    // 5. Cambio de PIN guardado en SharedPreferences
+                    // 7. Cambio de PIN guardado en SharedPreferences
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
@@ -1100,7 +1505,7 @@ fun AdminScreen(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // 6. Botón grande para volver al lanzador
+                    // 8. Botón grande para volver al lanzador
                     Button(
                         onClick = onBackHome,
                         modifier = Modifier
@@ -1241,6 +1646,141 @@ private fun ContactAdminRow(
 }
 
 @Composable
+private fun ApprovedAppAdminRow(
+    app: InstalledAppInfo,
+    isApproved: Boolean,
+    onToggleApproved: (Boolean) -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onToggleApproved(!isApproved) },
+        shape = RoundedCornerShape(14.dp),
+        color = WarmBackground,
+        border = BorderStroke(1.dp, CardBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (app.icon != null) {
+                Image(
+                    bitmap = app.icon,
+                    contentDescription = app.label,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Apps,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = app.label,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = InkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = app.packageName,
+                    fontSize = 12.sp,
+                    color = InkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Switch(
+                checked = isApproved,
+                onCheckedChange = onToggleApproved
+            )
+        }
+    }
+}
+
+@Composable
+private fun RadioStationAdminRow(
+    station: RadioStation,
+    onToggleEnabled: (Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = WarmBackground,
+        border = BorderStroke(1.dp, CardBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = station.name,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = InkPrimary
+                )
+                if (station.subtitle.isNotBlank()) {
+                    Text(
+                        text = station.subtitle,
+                        fontSize = 14.sp,
+                        color = InkSecondary
+                    )
+                }
+                Text(
+                    text = station.streamUrl,
+                    fontSize = 12.sp,
+                    color = InkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Switch(
+                checked = station.isEnabled,
+                onCheckedChange = onToggleEnabled
+            )
+
+            IconButton(onClick = onEdit) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Editar ${station.name}",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            IconButton(onClick = onDelete) {
+                Icon(
+                    imageVector = Icons.Rounded.Delete,
+                    contentDescription = "Eliminar ${station.name}",
+                    tint = DangerRed
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MedicineAdminRow(
     medicine: MedicineReminder,
     onToggleEnabled: (Boolean) -> Unit,
@@ -1299,7 +1839,7 @@ private fun MedicineAdminRow(
     }
 }
 
-@Preview(showBackground = true, widthDp = 420, heightDp = 960)
+@Preview(showBackground = true, widthDp = 420, heightDp = 980)
 @Composable
 private fun AdminScreenPreview() {
     JuntosLauncherTheme {

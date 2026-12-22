@@ -18,14 +18,15 @@ import com.nayarabastida.juntoslauncher.ui.AskScreen
 import com.nayarabastida.juntoslauncher.ui.CallsScreen
 import com.nayarabastida.juntoslauncher.ui.CameraScreen
 import com.nayarabastida.juntoslauncher.ui.HomeScreen
+import com.nayarabastida.juntoslauncher.ui.MoreAppsScreen
 import com.nayarabastida.juntoslauncher.ui.PhotosScreen
 import com.nayarabastida.juntoslauncher.ui.PinDialog
 import com.nayarabastida.juntoslauncher.ui.PlaceholderScreen
+import com.nayarabastida.juntoslauncher.ui.RadioScreen
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
 
 class MainActivity : ComponentActivity() {
 
-    // Contador simple para detectar cuando el sistema pulsa el botón Home (onNewIntent)
     private var homeKeySignal by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,9 +41,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Como MainActivity usa launchMode="singleTask", cuando ya es el lanzador predeterminado
-     * y el usuario pulsa el botón Inicio/Home estando dentro de una subpantalla,
-     * Android invoca onNewIntent. Incrementar homeKeySignal nos devuelve a la pantalla principal.
+     * Al pulsar el botón Inicio del sistema (launchMode="singleTask"),
+     * devolvemos siempre al usuario a la pantalla principal HomeScreen.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -58,7 +58,6 @@ fun JuntosLauncherApp(homeKeySignal: Int) {
     var currentDestination by remember { mutableStateOf<LauncherDestination>(LauncherDestination.Home) }
     var showPinDialog by remember { mutableStateOf(false) }
 
-    // Si el usuario pulsa la tecla física/gestual Home mientras ve otra pantalla, volvemos al inicio
     LaunchedEffect(homeKeySignal) {
         if (homeKeySignal > 0) {
             showPinDialog = false
@@ -67,9 +66,10 @@ fun JuntosLauncherApp(homeKeySignal: Int) {
     }
 
     /**
-     * Gestión del botón Atrás del sistema:
-     * - En HomeScreen consumimos el evento para que la persona mayor nunca salga del lanzador por accidente.
-     * - En cualquier subpantalla (LLAMAR, FOTOS, PREGUNTAR, CÁMARA, Admin o Placeholder) volvemos a HomeScreen.
+     * Control reforzado del botón Atrás:
+     * - Si está abierto el diálogo de PIN, lo cierra.
+     * - Si estamos en cualquier sección o en Administración, vuelve limpiamente a HomeScreen.
+     * - En HomeScreen consume el evento para evitar salidas accidentales del lanzador.
      */
     BackHandler(enabled = true) {
         when {
@@ -78,7 +78,7 @@ fun JuntosLauncherApp(homeKeySignal: Int) {
                 currentDestination = LauncherDestination.Home
             }
             else -> {
-                // En Home no salimos del lanzador intencionadamente.
+                // En la pantalla principal no permitimos salir del lanzador con Atrás.
             }
         }
     }
@@ -113,8 +113,20 @@ fun JuntosLauncherApp(homeKeySignal: Int) {
             )
         }
 
+        is LauncherDestination.Radio -> {
+            RadioScreen(
+                onBackHome = { currentDestination = LauncherDestination.Home }
+            )
+        }
+
         is LauncherDestination.Camera -> {
             CameraScreen(
+                onBackHome = { currentDestination = LauncherDestination.Home }
+            )
+        }
+
+        is LauncherDestination.MoreApps -> {
+            MoreAppsScreen(
                 onBackHome = { currentDestination = LauncherDestination.Home }
             )
         }

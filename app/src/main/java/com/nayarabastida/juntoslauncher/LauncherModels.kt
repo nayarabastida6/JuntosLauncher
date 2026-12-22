@@ -13,13 +13,14 @@ import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.nayarabastida.juntoslauncher.ui.theme.AvatarAnaBg
 import com.nayarabastida.juntoslauncher.ui.theme.AvatarAnaInk
-import com.nayarabastida.juntoslauncher.ui.theme.AvatarMirellaBg
-import com.nayarabastida.juntoslauncher.ui.theme.AvatarMirellaInk
 import com.nayarabastida.juntoslauncher.ui.theme.AvatarEnfermeroBg
 import com.nayarabastida.juntoslauncher.ui.theme.AvatarEnfermeroInk
+import com.nayarabastida.juntoslauncher.ui.theme.AvatarMirellaBg
+import com.nayarabastida.juntoslauncher.ui.theme.AvatarMirellaInk
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskBg
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskBorder
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskInk
@@ -71,6 +72,26 @@ data class MedicineReminder(
 }
 
 /**
+ * Emisora de radio configurable desde Administración y guardada localmente en JSON.
+ */
+data class RadioStation(
+    val id: String,
+    val name: String,
+    val streamUrl: String,
+    val subtitle: String = "",
+    val isEnabled: Boolean = true
+)
+
+/**
+ * Información de una aplicación o juego instalado en el dispositivo para MÁS COSAS.
+ */
+data class InstalledAppInfo(
+    val packageName: String,
+    val label: String,
+    val icon: ImageBitmap?
+)
+
+/**
  * Elemento de ejemplo para la galería local de FOTOS (sin internet).
  */
 data class LocalPhotoItem(
@@ -98,21 +119,23 @@ data class LauncherSection(
 )
 
 /**
- * Destinos de navegación de la Fase 2.
+ * Destinos de navegación completos en la Fase 3.
  */
 sealed interface LauncherDestination {
     data object Home : LauncherDestination
     data object Calls : LauncherDestination
     data object Photos : LauncherDestination
     data object Ask : LauncherDestination
+    data object Radio : LauncherDestination
     data object Camera : LauncherDestination
+    data object MoreApps : LauncherDestination
     data class Placeholder(val section: LauncherSection) : LauncherDestination
     data object Admin : LauncherDestination
 }
 
 /**
- * Datos locales iniciales para la Fase 2 (100 % offline).
- * Cuando aún no hay contactos guardados en SharedPreferences, se carga esta lista por defecto.
+ * Datos locales iniciales (100 % offline).
+ * Cuando aún no hay contactos o emisoras guardadas en SharedPreferences, se carga esta lista por defecto.
  */
 object LauncherSampleData {
 
@@ -194,6 +217,61 @@ object LauncherSampleData {
         )
     )
 
+    /**
+     * Emisoras españolas conocidas precargadas por defecto (editables desde Administración).
+     */
+    val defaultRadioStations = listOf(
+        RadioStation(
+            id = "rne_1",
+            name = "RNE Nacional",
+            streamUrl = "https://rtvelivestream.rtve.es/rtvesec/rne/rne_r1_main.m3u8",
+            subtitle = "Noticias, tertulias y actualidad",
+            isEnabled = true
+        ),
+        RadioStation(
+            id = "rne_clasica",
+            name = "RNE Radio Clásica",
+            streamUrl = "https://rtvelivestream.rtve.es/rtvesec/rne/rne_r2_main.m3u8",
+            subtitle = "Música clásica tranquila",
+            isEnabled = true
+        ),
+        RadioStation(
+            id = "rne_5",
+            name = "RNE Radio 5",
+            streamUrl = "https://rtvelivestream.rtve.es/rtvesec/rne/rne_r5_madrid_main.m3u8",
+            subtitle = "Todo noticias",
+            isEnabled = true
+        ),
+        RadioStation(
+            id = "cadena_ser",
+            name = "Cadena SER",
+            streamUrl = "https://playerservices.streamtheworld.com/api/livestream-redirect/CADENASER.mp3",
+            subtitle = "Información y programas",
+            isEnabled = true
+        ),
+        RadioStation(
+            id = "cadena_dial",
+            name = "Cadena Dial",
+            streamUrl = "https://playerservices.streamtheworld.com/api/livestream-redirect/CADENADIAL.mp3",
+            subtitle = "Música en español",
+            isEnabled = true
+        ),
+        RadioStation(
+            id = "radiole",
+            name = "Radiolé",
+            streamUrl = "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIOLE.mp3",
+            subtitle = "Copla, flamenco y canción española",
+            isEnabled = true
+        ),
+        RadioStation(
+            id = "cope",
+            name = "COPE",
+            streamUrl = "https://flucast-m04-06.flumotion.com/cope/net1.mp3",
+            subtitle = "Actualidad y deportes",
+            isEnabled = true
+        )
+    )
+
     val sampleLocalPhotos = listOf(
         LocalPhotoItem(
             id = "foto_1",
@@ -268,7 +346,7 @@ object LauncherSampleData {
             backgroundColor = TileRadioBg,
             borderColor = TileRadioBorder,
             contentColor = TileRadioInk,
-            phase2Summary = "En la Fase 3 aquí tendrás tus emisoras de radio favoritas con un solo toque y un botón grande para encender o apagar."
+            phase2Summary = "Emisoras de radio españolas con controles grandes."
         ),
         LauncherSection(
             id = "camara",
@@ -286,7 +364,7 @@ object LauncherSampleData {
             backgroundColor = TileMoreBg,
             borderColor = TileMoreBorder,
             contentColor = TileMoreInk,
-            phase2Summary = "En la Fase 3 aquí aparecerán aplicaciones y juegos aprobados por el administrador."
+            phase2Summary = "Aplicaciones y juegos aprobados por el administrador."
         )
     )
 
@@ -295,7 +373,9 @@ object LauncherSampleData {
             "llamar" -> LauncherDestination.Calls
             "fotos" -> LauncherDestination.Photos
             "preguntar" -> LauncherDestination.Ask
+            "radio" -> LauncherDestination.Radio
             "camara" -> LauncherDestination.Camera
+            "mas_cosas" -> LauncherDestination.MoreApps
             else -> LauncherDestination.Placeholder(section)
         }
     }
