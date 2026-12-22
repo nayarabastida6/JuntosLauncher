@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tema base sin barra de título clásica; toda la UI se dibuja en Jetpack Compose -->
+    <style name="Theme.JuntosLauncher" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

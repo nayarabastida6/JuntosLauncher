@@ -1,0 +1,34 @@
+# Archivos locales y compilados de Gradle / Android
+*.iml
+.gradle/
+.kotlin/
+local.properties
+build/
+app/build/
+captures/
+
+# Archivos personales de Android Studio / IntelliJ
+.idea
+.idea/caches/
+.idea/libraries/
+.idea/modules.xml
+.idea/workspace.xml
+.idea/navEditor.xml
+.idea/assetWizardSettings.xml
+.idea/deploymentTargetSelector.xml
+*.ipr
+*.iws
+
+# Paquetes compilados y claves de firma
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jks
+*.keystore
+keystore.properties
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
