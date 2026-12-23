@@ -15,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
@@ -53,24 +55,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nayarabastida.juntoslauncher.ui.theme.CardBorder
-import com.nayarabastida.juntoslauncher.ui.theme.CardSurface
-import com.nayarabastida.juntoslauncher.ui.theme.InkPrimary
-import com.nayarabastida.juntoslauncher.ui.theme.InkSecondary
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
+import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskBg
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskBorder
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskInk
 import com.nayarabastida.juntoslauncher.ui.theme.TileCallBg
 import com.nayarabastida.juntoslauncher.ui.theme.TileCallBorder
 import com.nayarabastida.juntoslauncher.ui.theme.TileCallInk
-import com.nayarabastida.juntoslauncher.ui.theme.WarmBackground
 import java.util.Locale
 
 /**
  * Pantalla de alerta a pantalla completa cuando suena un recordatorio de medicina.
- * Muestra el nombre en tamaño gigante, lo lee en voz alta en español con TextToSpeech
- * y ofrece dos botones muy claros: "YA ME LA TOMÉ" y "RECORDAR EN 10 MINUTOS".
+ * Incluye aviso tranquilo recordando que es una ayuda personal y no sustituye supervisión sanitaria,
+ * lectura por voz en español y botones grandes para confirmar o aplazar 10 minutos.
  */
 class MedicineAlertActivity : ComponentActivity() {
 
@@ -83,7 +81,6 @@ class MedicineAlertActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Encendemos y mantenemos activa la pantalla para que la persona mayor vea el aviso al instante
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -92,8 +89,14 @@ class MedicineAlertActivity : ComponentActivity() {
 
         readIntentExtras(intent)
 
+        val textScale = LauncherPreferences.getTextScaleOption(this)
+        val highContrast = LauncherPreferences.isHighContrastEnabled(this)
+
         setContent {
-            JuntosLauncherTheme {
+            JuntosLauncherTheme(
+                textScaleOption = textScale,
+                highContrast = highContrast
+            ) {
                 MedicineAlertScreen(
                     medicineName = medicineNameState,
                     medicineNote = medicineNoteState,
@@ -154,6 +157,7 @@ private fun MedicineAlertScreen(
     onSnooze10Minutes: () -> Unit
 ) {
     val context = LocalContext.current
+    val colors = JuntosTheme.colors
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     var ttsReady by remember { mutableStateOf(false) }
 
@@ -165,10 +169,8 @@ private fun MedicineAlertScreen(
         }
     }
 
-    // Evita cerrar el aviso de medicina por error pulsando el botón Atrás
     BackHandler(enabled = true) { }
 
-    // Inicializamos TextToSpeech en español y lo liberamos al salir
     DisposableEffect(context) {
         var engine: TextToSpeech? = null
         engine = TextToSpeech(context) { status ->
@@ -187,7 +189,6 @@ private fun MedicineAlertScreen(
         }
     }
 
-    // Leemos el aviso automáticamente en cuanto el motor de voz esté listo o cambie la medicina
     LaunchedEffect(ttsReady, spokenMessage) {
         if (ttsReady) {
             ttsEngine?.speak(spokenMessage, TextToSpeech.QUEUE_FLUSH, null, "medicine_alert_tts")
@@ -196,7 +197,7 @@ private fun MedicineAlertScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = WarmBackground
+        color = colors.background
     ) {
         Column(
             modifier = Modifier
@@ -209,55 +210,58 @@ private fun MedicineAlertScreen(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Tarjeta central con el medicamento en tamaño gigante
+            // Tarjeta central con el medicamento en tamaño grande
             Surface(
                 modifier = Modifier
                     .widthIn(max = 680.dp)
                     .fillMaxWidth(),
                 shape = RoundedCornerShape(30.dp),
-                color = CardSurface,
-                border = BorderStroke(2.5.dp, TileAskBorder),
+                color = colors.surface,
+                border = BorderStroke(
+                    width = if (colors.isHighContrast) colors.tileBorderWidth else 2.5.dp,
+                    color = if (colors.isHighContrast) colors.cardBorder else TileAskBorder
+                ),
                 shadowElevation = 6.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 30.dp),
+                        .padding(horizontal = 24.dp, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = TileAskBg,
-                        border = BorderStroke(1.5.dp, TileAskBorder)
+                        border = BorderStroke(colors.borderWidth, TileAskBorder)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Alarm,
                             contentDescription = null,
-                            tint = TileAskInk,
+                            tint = if (colors.isHighContrast) colors.inkPrimary else TileAskInk,
                             modifier = Modifier
                                 .padding(18.dp)
-                                .size(56.dp)
+                                .size(54.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
                         text = "HORA DE TU MEDICINA",
-                        fontSize = 20.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = TileAskInk,
+                        color = if (colors.isHighContrast) colors.inkPrimary else TileAskInk,
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
                         text = medicineName,
-                        fontSize = 40.sp,
-                        lineHeight = 46.sp,
+                        fontSize = 38.sp,
+                        lineHeight = 44.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = InkPrimary,
+                        color = colors.inkPrimary,
                         textAlign = TextAlign.Center
                     )
 
@@ -265,22 +269,22 @@ private fun MedicineAlertScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = WarmBackground,
-                            border = BorderStroke(1.5.dp, CardBorder)
+                            color = colors.background,
+                            border = BorderStroke(colors.borderWidth, colors.cardBorder)
                         ) {
                             Text(
                                 text = medicineNote,
-                                fontSize = 24.sp,
-                                lineHeight = 30.sp,
+                                fontSize = 22.sp,
+                                lineHeight = 28.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = InkSecondary,
+                                color = colors.inkSecondary,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     OutlinedButton(
                         onClick = {
@@ -294,25 +298,57 @@ private fun MedicineAlertScreen(
                             }
                         },
                         shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.5.dp, CardBorder)
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.VolumeUp,
                             contentDescription = null,
-                            tint = InkPrimary
+                            tint = colors.inkPrimary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "ESCUCHAR OTRA VEZ",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = InkPrimary
+                            color = colors.inkPrimary
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Aviso tranquilo no sanitario (Fase 4)
+            Surface(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = colors.surface,
+                border = BorderStroke(colors.borderWidth, colors.cardBorder)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Herramienta de recordatorio personal. No sustituye un sistema médico ni supervisión sanitaria.",
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        color = colors.inkSecondary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Botones de acción enormes
             Column(
@@ -328,13 +364,16 @@ private fun MedicineAlertScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(82.dp),
+                        .height(80.dp),
                     shape = RoundedCornerShape(22.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = TileCallBg,
-                        contentColor = TileCallInk
+                        contentColor = if (colors.isHighContrast) colors.inkPrimary else TileCallInk
                     ),
-                    border = BorderStroke(2.5.dp, TileCallBorder)
+                    border = BorderStroke(
+                        width = colors.tileBorderWidth,
+                        color = if (colors.isHighContrast) colors.cardBorder else TileCallBorder
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
@@ -344,7 +383,7 @@ private fun MedicineAlertScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = "YA ME LA TOMÉ",
-                        fontSize = 24.sp,
+                        fontSize = 23.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -356,13 +395,13 @@ private fun MedicineAlertScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(68.dp),
+                        .height(66.dp),
                     shape = RoundedCornerShape(20.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = CardSurface,
-                        contentColor = InkPrimary
+                        containerColor = colors.surface,
+                        contentColor = colors.inkPrimary
                     ),
-                    border = BorderStroke(2.dp, CardBorder)
+                    border = BorderStroke(colors.borderWidth, colors.cardBorder)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Schedule,
@@ -372,7 +411,7 @@ private fun MedicineAlertScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "RECORDAR EN 10 MINUTOS",
-                        fontSize = 19.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }

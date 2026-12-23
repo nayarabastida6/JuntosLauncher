@@ -6,7 +6,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import android.util.Base64
 import android.widget.Toast
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -14,16 +16,47 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toBitmap
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Locale
 
 /**
- * Utilidades locales de preferencias (PIN, contactos, medicinas, emisoras de radio
- * y apps aprobadas en SharedPreferences) y accesos seguros a acciones del sistema.
+ * Opciones de tamaño de texto disponibles en Administración (Fase 4).
+ */
+enum class TextScaleOption(
+    val storageKey: String,
+    val label: String,
+    val scaleFactor: Float
+) {
+    NORMAL("normal", "Normal", 1.0f),
+    LARGE("large", "Grande", 1.12f),
+    EXTRA_LARGE("extra_large", "Muy grande", 1.24f);
+
+    companion object {
+        fun fromStorageKey(key: String?): TextScaleOption {
+            return entries.firstOrNull { it.storageKey == key } ?: NORMAL
+        }
+    }
+}
+
+/**
+ * Utilidades locales de preferencias (PIN cifrado con SHA-256 + salt, accesibilidad visual,
+ * contactos, medicinas, emisoras de radio y apps aprobadas en SharedPreferences)
+ * y accesos seguros a acciones del sistema.
  */
 object LauncherPreferences {
 
     private const val PREFS_NAME = "juntos_launcher_prefs"
-    private const val KEY_ADMIN_PIN = "admin_pin"
+
+    // Clave antigua en texto plano (solo para migración automática sin bloquear al usuario)
+    private const val KEY_LEGACY_ADMIN_PIN = "admin_pin"
+    // Claves seguras de Fase 4 (SHA-256 + salt aleatorio)
+    private const val KEY_ADMIN_PIN_HASH = "admin_pin_hash"
+    private const val KEY_ADMIN_PIN_SALT = "admin_pin_salt"
+
+    private const val KEY_TEXT_SCALE = "accessibility_text_scale"
+    private const val KEY_HIGH_CONTRAST = "accessibility_high_contrast"
+
     private const val KEY_CONTACTS_JSON = "contacts_json"
     private const val KEY_MEDICINES_ENABLED = "medicines_enabled"
     private const val KEY_MEDICINES_JSON = "medicines_json"
@@ -35,32 +68,105 @@ object LauncherPreferences {
     private const val WHATSAPP_PACKAGE = "com.whatsapp"
 
     // -------------------------------------------------------------------------
-    // PIN DE ADMINISTRACIÓN
-    // -------------------------------------------------------------------------
-
-    fun getAdminPin(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_ADMIN_PIN, DEFAULT_PIN) ?: DEFAULT_PIN
-    }
-
-    fun verifyAdminPin(context: Context, inputPin: String): Boolean {
-        return inputPin == getAdminPin(context)
-    }
-
-    fun saveAdminPin(context: Context, newPin: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_ADMIN_PIN, newPin).apply()
-    }
-
-    // -------------------------------------------------------------------------
-    // CONTACTOS Y FAVORITOS (SharedPreferences + org.json)
+    // SEGURIDAD DEL PIN (SHA-256 + SALT + MIGRACIÓN AUTOMÁTICA)
     // -------------------------------------------------------------------------
 
     /**
-     * Obtiene la lista completa de contactos guardados localmente.
-     * Si es el primer arranque (aún no existe la clave en SharedPreferences),
-     * carga los contactos iniciales por defecto (Ana, Mirella, Enfermero, etc.).
+     * Migra automáticamente cualquier PIN antiguo guardado en texto plano a SHA-256 + salt,
+     * o inicializa el PIN por defecto ("1234") con salt si es la primera ejecución.
      */
+    private fun ensurePinMigrated(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val hasHash = !prefs.getString(KEY_ADMIN_PIN_HASH, null).isNullOrBlank()
+        val hasSalt = !prefs.getString(KEY_ADMIN_PIN_SALT, null).isNullOrBlank()
+        if (hasHash && hasSalt) return
+
+        val legacyPlainPin = prefs.getString(KEY_LEGACY_ADMIN_PIN, null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_PIN
+
+        saveAdminPin(context, legacyPlainPin)
+    }
+
+    /**
+     * Verifica el PIN introducido comparando su SHA-256 + salt en tiempo constante.
+     */
+    fun verifyAdminPin(context: Context, inputPin: String): Boolean {
+        ensurePinMigrated(context)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saltBase64 = prefs.getString(KEY_ADMIN_PIN_SALT, null) ?: return false
+        val hashBase64 = prefs.getString(KEY_ADMIN_PIN_HASH, null) ?: return false
+
+        return try {
+            val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
+            val expectedHash = Base64.decode(hashBase64, Base64.NO_WRAP)
+            val actualHash = sha256WithSalt(salt, inputPin)
+            MessageDigest.isEqual(expectedHash, actualHash)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Guarda el nuevo PIN como hash SHA-256 con salt aleatorio de 16 bytes
+     * y elimina cualquier rastro de la clave antigua en texto plano.
+     */
+    fun saveAdminPin(context: Context, newPin: String) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val hash = sha256WithSalt(salt, newPin)
+
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(KEY_ADMIN_PIN_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
+            .putString(KEY_ADMIN_PIN_HASH, Base64.encodeToString(hash, Base64.NO_WRAP))
+            .remove(KEY_LEGACY_ADMIN_PIN)
+            .apply()
+    }
+
+    /**
+     * Indica si el PIN actual sigue siendo el de fábrica ("1234") para mostrar una advertencia en Admin.
+     */
+    fun isUsingDefaultPin(context: Context): Boolean {
+        return verifyAdminPin(context, DEFAULT_PIN)
+    }
+
+    private fun sha256WithSalt(salt: ByteArray, pin: String): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(salt)
+        digest.update(":".toByteArray(Charsets.UTF_8))
+        digest.update(pin.toByteArray(Charsets.UTF_8))
+        return digest.digest()
+    }
+
+    // -------------------------------------------------------------------------
+    // ACCESIBILIDAD VISUAL (FASE 4)
+    // -------------------------------------------------------------------------
+
+    fun getTextScaleOption(context: Context): TextScaleOption {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return TextScaleOption.fromStorageKey(prefs.getString(KEY_TEXT_SCALE, null))
+    }
+
+    fun setTextScaleOption(context: Context, option: TextScaleOption) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_TEXT_SCALE, option.storageKey).apply()
+    }
+
+    fun isHighContrastEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_HIGH_CONTRAST, false)
+    }
+
+    fun setHighContrastEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_HIGH_CONTRAST, enabled).apply()
+    }
+
+    // -------------------------------------------------------------------------
+    // CONTACTOS Y FAVORITOS
+    // -------------------------------------------------------------------------
+
     fun getContacts(context: Context): List<FavoriteContact> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawJson = prefs.getString(KEY_CONTACTS_JSON, null)
@@ -113,16 +219,10 @@ object LauncherPreferences {
         return result
     }
 
-    /**
-     * Devuelve los primeros 3 contactos marcados como favoritos para mostrar en HomeScreen.
-     */
     fun getFavoriteContactsForHome(context: Context): List<FavoriteContact> {
         return getContacts(context).filter { it.isFavorite }.take(3)
     }
 
-    /**
-     * Guarda la lista completa de contactos en SharedPreferences en formato JSON.
-     */
     fun saveContacts(context: Context, contacts: List<FavoriteContact>) {
         val array = JSONArray()
         contacts.forEach { contact ->
@@ -141,9 +241,6 @@ object LauncherPreferences {
         prefs.edit().putString(KEY_CONTACTS_JSON, array.toString()).apply()
     }
 
-    /**
-     * Añade un contacto nuevo o actualiza uno existente manteniendo su posición.
-     */
     fun upsertContact(context: Context, contact: FavoriteContact): List<FavoriteContact> {
         val current = getContacts(context).toMutableList()
         val index = current.indexOfFirst { it.id == contact.id }
@@ -156,18 +253,12 @@ object LauncherPreferences {
         return current
     }
 
-    /**
-     * Elimina un contacto por su [contactId] y devuelve la lista actualizada.
-     */
     fun deleteContact(context: Context, contactId: String): List<FavoriteContact> {
         val updated = getContacts(context).filterNot { it.id == contactId }
         saveContacts(context, updated)
         return updated
     }
 
-    /**
-     * Asigna un par de colores legible para el avatar según la cantidad actual de contactos.
-     */
     fun pickAvatarColors(indexHint: Int): Pair<Color, Color> {
         val palette = LauncherSampleData.contactAvatarPalette
         val safeIndex = (indexHint and 0x7FFFFFFF) % palette.size
@@ -262,10 +353,6 @@ object LauncherPreferences {
     // EMISORAS DE RADIO (FASE 3)
     // -------------------------------------------------------------------------
 
-    /**
-     * Devuelve todas las emisoras guardadas localmente.
-     * Si es la primera vez que se consulta, devuelve las emisoras españolas precargadas.
-     */
     fun getRadioStations(context: Context): List<RadioStation> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawJson = prefs.getString(KEY_RADIO_STATIONS_JSON, null)
@@ -297,9 +384,6 @@ object LauncherPreferences {
         return result
     }
 
-    /**
-     * Devuelve únicamente las emisoras activas para mostrar en la pantalla RADIO.
-     */
     fun getActiveRadioStations(context: Context): List<RadioStation> {
         return getRadioStations(context).filter { it.isEnabled }
     }
@@ -342,9 +426,6 @@ object LauncherPreferences {
     // APLICACIONES Y JUEGOS APROBADOS EN MÁS COSAS (FASE 3)
     // -------------------------------------------------------------------------
 
-    /**
-     * Devuelve el conjunto de nombres de paquete aprobados por el administrador.
-     */
     fun getApprovedAppPackages(context: Context): Set<String> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawJson = prefs.getString(KEY_APPROVED_PACKAGES_JSON, null) ?: return emptySet()
@@ -382,10 +463,6 @@ object LauncherPreferences {
         return updated
     }
 
-    /**
-     * Consulta todas las aplicaciones lanzables instaladas en el dispositivo (excluyendo JuntosLauncher),
-     * cargando su icono real y ordenándolas alfabéticamente.
-     */
     fun loadLaunchableApps(context: Context): List<InstalledAppInfo> {
         val pm = context.packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN).apply {
@@ -428,19 +505,12 @@ object LauncherPreferences {
         return apps.sortedBy { it.label.lowercase(localeEs) }
     }
 
-    /**
-     * Devuelve únicamente las aplicaciones aprobadas que siguen instaladas en el dispositivo.
-     */
     fun loadApprovedLaunchableApps(context: Context): List<InstalledAppInfo> {
         val approved = getApprovedAppPackages(context)
         if (approved.isEmpty()) return emptyList()
         return loadLaunchableApps(context).filter { it.packageName in approved }
     }
 
-    /**
-     * Abre una aplicación instalada por su [packageName] de forma segura.
-     * Si fue desinstalada o falla al abrir, avisa con un Toast amigable sin cerrar el lanzador.
-     */
     fun launchExternalApp(context: Context, packageName: String): Boolean {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent == null) {
@@ -467,7 +537,7 @@ object LauncherPreferences {
     }
 
     // -------------------------------------------------------------------------
-    // LANZADOR, TELÉFONO, WHATSAPP Y AJUSTES DEL SISTEMA
+    // LANZADOR, BATERÍA, PERMISOS, TELÉFONO, WHATSAPP Y AJUSTES DEL SISTEMA
     // -------------------------------------------------------------------------
 
     fun isDefaultLauncher(context: Context): Boolean {
@@ -484,6 +554,44 @@ object LauncherPreferences {
             context.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
         }
         return resolveInfo?.activityInfo?.packageName == context.packageName
+    }
+
+    /**
+     * Comprueba si la optimización de batería ya está desactivada para JuntosLauncher.
+     */
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    /**
+     * Abre la configuración de optimización de batería del sistema con respaldo seguro
+     * a los detalles de la aplicación si el fabricante no abre esa pantalla directa.
+     */
+    fun openBatterySettings(context: Context) {
+        val batteryOptIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(batteryOptIntent)
+        } catch (_: Exception) {
+            openAppDetailsSettings(context)
+        }
+    }
+
+    /**
+     * Abre la ficha de detalles y permisos de JuntosLauncher en Ajustes de Android.
+     */
+    fun openAppDetailsSettings(context: Context) {
+        val detailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(detailsIntent)
+        } catch (_: Exception) {
+            openGeneralSettings(context)
+        }
     }
 
     fun openHomeLauncherSettings(context: Context) {
@@ -524,7 +632,6 @@ object LauncherPreferences {
                 context.startActivity(intent)
                 return
             } catch (_: Exception) {
-                // Respaldo a Ajustes generales si el fabricante no abre la pantalla directa
             }
         }
         openGeneralSettings(context)
@@ -538,7 +645,7 @@ object LauncherPreferences {
         try {
             context.startActivity(intent)
         } catch (_: Exception) {
-            openGeneralSettings(context)
+            openAppDetailsSettings(context)
         }
     }
 

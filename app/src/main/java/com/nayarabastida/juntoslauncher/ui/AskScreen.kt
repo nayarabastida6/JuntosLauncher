@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.QuestionAnswer
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,15 +55,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nayarabastida.juntoslauncher.FavoriteContact
 import com.nayarabastida.juntoslauncher.LauncherPreferences
-import com.nayarabastida.juntoslauncher.ui.theme.CardBorder
-import com.nayarabastida.juntoslauncher.ui.theme.CardSurface
-import com.nayarabastida.juntoslauncher.ui.theme.InkPrimary
-import com.nayarabastida.juntoslauncher.ui.theme.InkSecondary
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
+import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
+import com.nayarabastida.juntoslauncher.ui.theme.StatusWarnBg
+import com.nayarabastida.juntoslauncher.ui.theme.StatusWarnInk
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskBg
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskBorder
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskInk
-import com.nayarabastida.juntoslauncher.ui.theme.WarmBackground
 import java.text.Normalizer
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -75,10 +74,9 @@ private data class LocalAskResult(
 
 /**
  * Pantalla PREGUNTAR (100 % local, sin IA externa ni conexión a internet):
- * - Botón enorme "TOCA Y HABLA" con RecognizerIntent nativo en español
+ * - Botón enorme "TOCA Y HABLA" con manejo amigable si falta servicio o permiso de micrófono
  * - Botones rápidos de consulta frecuente
  * - Cuadro "TE RESPONDO" con lectura automática mediante TextToSpeech
- * - Busca contactos en la lista dinámica guardada en LauncherPreferences
  */
 @Composable
 fun AskScreen(
@@ -86,6 +84,7 @@ fun AskScreen(
 ) {
     val context = LocalContext.current
     val isInspectionMode = LocalInspectionMode.current
+    val colors = JuntosTheme.colors
 
     val medicinesEnabled = remember {
         if (isInspectionMode) false else LauncherPreferences.isMedicinesEnabled(context)
@@ -97,6 +96,7 @@ fun AskScreen(
             "Pulsa el botón azul «TOCA Y HABLA» o elige una de las preguntas rápidas."
         )
     }
+    var showVoiceSettingsHelp by remember { mutableStateOf(false) }
     var contactForActionDialog by remember { mutableStateOf<FavoriteContact?>(null) }
 
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
@@ -109,6 +109,7 @@ fun AskScreen(
     }
 
     fun handleQuery(rawQuery: String, showAsHeard: Boolean) {
+        showVoiceSettingsHelp = false
         if (showAsHeard) {
             lastHeardQuestion = rawQuery
         }
@@ -143,22 +144,35 @@ fun AskScreen(
     val speechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { activityResult ->
-        if (activityResult.resultCode == Activity.RESULT_OK) {
-            val matches = activityResult.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val spoken = matches?.firstOrNull()?.trim()
-            if (!spoken.isNullOrBlank()) {
-                handleQuery(spoken, showAsHeard = true)
-            } else {
-                val retryMsg = "No he podido entenderte bien. Inténtalo de nuevo o usa un botón."
-                answerText = retryMsg
-                speakAnswer(retryMsg)
+        when (activityResult.resultCode) {
+            Activity.RESULT_OK -> {
+                val matches = activityResult.data
+                    ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                val spoken = matches?.firstOrNull()?.trim()
+                if (!spoken.isNullOrBlank()) {
+                    handleQuery(spoken, showAsHeard = true)
+                } else {
+                    val retryMsg = "No he podido entenderte bien. Inténtalo de nuevo o usa un botón."
+                    answerText = retryMsg
+                    speakAnswer(retryMsg)
+                }
+            }
+            Activity.RESULT_CANCELED -> {
+                // El usuario cerró el micrófono sin hablar; no mostramos error
+            }
+            else -> {
+                showVoiceSettingsHelp = true
+                val audioErrorMsg =
+                    "No se pudo usar el micrófono en este momento. Comprueba los permisos de micrófono o usa los botones rápidos."
+                answerText = audioErrorMsg
+                speakAnswer(audioErrorMsg)
             }
         }
     }
 
     fun startVoiceRecognition() {
         ttsEngine?.stop()
+        showVoiceSettingsHelp = false
 
         val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -170,11 +184,19 @@ fun AskScreen(
         try {
             speechLauncher.launch(speechIntent)
         } catch (_: ActivityNotFoundException) {
+            showVoiceSettingsHelp = true
             val noVoiceMsg =
-                "Este dispositivo no tiene servicio de micrófono por voz disponible ahora mismo. Puedes usar los botones rápidos."
+                "Este dispositivo no tiene servicio de voz disponible ahora mismo. Puedes usar los botones rápidos o revisar Ajustes."
             answerText = noVoiceMsg
             speakAnswer(noVoiceMsg)
+        } catch (_: SecurityException) {
+            showVoiceSettingsHelp = true
+            val permMsg =
+                "Falta permiso para usar el micrófono. Puedes activarlo en los ajustes de la aplicación."
+            answerText = permMsg
+            speakAnswer(permMsg)
         } catch (_: Exception) {
+            showVoiceSettingsHelp = true
             val errorMsg = "No se pudo abrir el reconocimiento de voz. Prueba con los botones."
             answerText = errorMsg
             speakAnswer(errorMsg)
@@ -194,7 +216,7 @@ fun AskScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = WarmBackground
+        color = colors.background
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -223,7 +245,7 @@ fun AskScreen(
                             text = "PREGUNTAR",
                             fontSize = if (isTablet) 30.sp else 24.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = InkPrimary
+                            color = colors.inkPrimary
                         )
 
                         TalkButton(
@@ -252,8 +274,10 @@ fun AskScreen(
                     AnswerCard(
                         lastHeardQuestion = lastHeardQuestion,
                         answerText = answerText,
+                        showVoiceSettingsHelp = showVoiceSettingsHelp,
                         isTablet = isTablet,
                         onRepeatVoice = { speakAnswer(answerText) },
+                        onOpenAppSettings = { LauncherPreferences.openAppDetailsSettings(context) },
                         modifier = Modifier
                             .weight(0.54f)
                             .fillMaxHeight()
@@ -270,7 +294,7 @@ fun AskScreen(
                         text = "PREGUNTAR",
                         fontSize = if (isTablet) 30.sp else 24.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = InkPrimary
+                        color = colors.inkPrimary
                     )
 
                     TalkButton(
@@ -289,8 +313,10 @@ fun AskScreen(
                     AnswerCard(
                         lastHeardQuestion = lastHeardQuestion,
                         answerText = answerText,
+                        showVoiceSettingsHelp = showVoiceSettingsHelp,
                         isTablet = isTablet,
                         onRepeatVoice = { speakAnswer(answerText) },
+                        onOpenAppSettings = { LauncherPreferences.openAppDetailsSettings(context) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -330,6 +356,7 @@ private fun TalkButton(
     isTablet: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = JuntosTheme.colors
     Button(
         onClick = onClick,
         modifier = Modifier
@@ -338,9 +365,12 @@ private fun TalkButton(
         shape = RoundedCornerShape(22.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = TileAskBg,
-            contentColor = TileAskInk
+            contentColor = if (colors.isHighContrast) colors.inkPrimary else TileAskInk
         ),
-        border = BorderStroke(2.5.dp, TileAskBorder)
+        border = BorderStroke(
+            width = colors.tileBorderWidth,
+            color = if (colors.isHighContrast) colors.cardBorder else TileAskBorder
+        )
     ) {
         Icon(
             imageVector = Icons.Rounded.Mic,
@@ -350,7 +380,7 @@ private fun TalkButton(
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = "TOCA Y HABLA",
-            fontSize = if (isTablet) 26.sp else 22.sp,
+            fontSize = if (isTablet) 25.sp else 21.sp,
             fontWeight = FontWeight.ExtraBold
         )
     }
@@ -362,6 +392,7 @@ private fun QuickQuestionsGrid(
     isTablet: Boolean,
     onQuestionClick: (String) -> Unit
 ) {
+    val colors = JuntosTheme.colors
     val rows = remember(questions) { questions.chunked(2) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         rows.forEach { rowItems ->
@@ -377,10 +408,10 @@ private fun QuickQuestionsGrid(
                             .height(if (isTablet) 64.dp else 56.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = CardSurface,
-                            contentColor = InkPrimary
+                            containerColor = colors.surface,
+                            contentColor = colors.inkPrimary
                         ),
-                        border = BorderStroke(1.5.dp, CardBorder)
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
                         Text(
                             text = label,
@@ -400,15 +431,18 @@ private fun QuickQuestionsGrid(
 private fun AnswerCard(
     lastHeardQuestion: String?,
     answerText: String,
+    showVoiceSettingsHelp: Boolean,
     isTablet: Boolean,
     onRepeatVoice: () -> Unit,
+    onOpenAppSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = JuntosTheme.colors
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        color = CardSurface,
-        border = BorderStroke(2.dp, CardBorder),
+        color = colors.surface,
+        border = BorderStroke(colors.borderWidth, colors.cardBorder),
         shadowElevation = 2.dp
     ) {
         Column(
@@ -428,28 +462,35 @@ private fun AnswerCard(
                         Icon(
                             imageVector = Icons.Rounded.QuestionAnswer,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = colors.accentPrimary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "TE RESPONDO",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = colors.accentPrimary
                         )
                     }
 
                     OutlinedButton(
                         onClick = onRepeatVoice,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.VolumeUp,
                             contentDescription = null,
+                            tint = colors.inkPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("ESCUCHAR", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "ESCUCHAR",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.inkPrimary
+                        )
                     }
                 }
 
@@ -459,7 +500,7 @@ private fun AnswerCard(
                         text = "Has dicho: «$lastHeardQuestion»",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = InkSecondary
+                        color = colors.inkSecondary
                     )
                 }
 
@@ -467,11 +508,39 @@ private fun AnswerCard(
 
                 Text(
                     text = answerText,
-                    fontSize = if (isTablet) 26.sp else 22.sp,
-                    lineHeight = if (isTablet) 35.sp else 30.sp,
+                    fontSize = if (isTablet) 25.sp else 21.sp,
+                    lineHeight = if (isTablet) 34.sp else 29.sp,
                     fontWeight = FontWeight.Bold,
-                    color = InkPrimary
+                    color = colors.inkPrimary
                 )
+
+                if (showVoiceSettingsHelp) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = StatusWarnBg,
+                        border = BorderStroke(1.5.dp, StatusWarnInk.copy(alpha = 0.4f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Si deseas usar el micrófono, revisa que los permisos o servicios de voz estén activos.",
+                                fontSize = 14.sp,
+                                color = StatusWarnInk,
+                                fontWeight = FontWeight.Medium
+                            )
+                            OutlinedButton(onClick = onOpenAppSettings) {
+                                Icon(imageVector = Icons.Rounded.Settings, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Abrir permisos de la app", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -503,16 +572,11 @@ private fun BackHomeBigButton(onClick: () -> Unit) {
     }
 }
 
-/**
- * Motor local de reglas por palabras clave (sin internet ni modelos externos).
- * Busca los contactos directamente en la lista guardada en LauncherPreferences.
- */
 private fun evaluateLocalAskQuery(context: Context, rawQuery: String): LocalAskResult {
     val normalized = normalizeSpanish(rawQuery)
     val localeEs = Locale("es", "ES")
     val savedContacts = LauncherPreferences.getContacts(context)
 
-    // 1. Regla: Contactar / llamar / videollamar a cualquier contacto guardado
     val matchedContact = savedContacts
         .sortedByDescending { it.name.length }
         .firstOrNull { contact ->
@@ -537,16 +601,12 @@ private fun evaluateLocalAskQuery(context: Context, rawQuery: String): LocalAskR
         return LocalAskResult(answerText = hintText)
     }
 
-    // 2. Regla: Hora actual
     if (normalized.contains("hora") || normalized.contains("reloj")) {
         val now = LocalDateTime.now()
         val timeText = now.format(DateTimeFormatter.ofPattern("HH:mm", localeEs))
-        return LocalAskResult(
-            answerText = "Son las $timeText."
-        )
+        return LocalAskResult(answerText = "Son las $timeText.")
     }
 
-    // 3. Regla: Fecha y día actual
     if (normalized.contains("dia") || normalized.contains("fecha") ||
         normalized.contains("hoy") || normalized.contains("mes") ||
         normalized.contains("semana") || normalized.contains("ano")
@@ -555,12 +615,9 @@ private fun evaluateLocalAskQuery(context: Context, rawQuery: String): LocalAskR
         val dateText = now.format(
             DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM 'de' yyyy", localeEs)
         )
-        return LocalAskResult(
-            answerText = "Hoy es $dateText."
-        )
+        return LocalAskResult(answerText = "Hoy es $dateText.")
     }
 
-    // 4. Regla: Recordatorios de medicinas (solo si medicinesEnabled es true)
     if (normalized.contains("medicina") || normalized.contains("pastilla") ||
         normalized.contains("medicamento") || normalized.contains("toma")
     ) {
@@ -593,7 +650,6 @@ private fun evaluateLocalAskQuery(context: Context, rawQuery: String): LocalAskR
         )
     }
 
-    // 5. Regla: Ayuda / ejemplos
     if (normalized.contains("puedo") || normalized.contains("pedir") ||
         normalized.contains("ayuda") || normalized.contains("ejemplo") ||
         normalized.contains("hacer")
@@ -613,7 +669,6 @@ private fun evaluateLocalAskQuery(context: Context, rawQuery: String): LocalAskR
         )
     }
 
-    // 6. Respuesta por defecto si no coincide ninguna regla local
     val sampleName = savedContacts.firstOrNull()?.name ?: "Ana"
     return LocalAskResult(
         answerText = "No estoy seguro de cómo ayudarte con eso. Prueba a preguntarme qué hora es, qué día es hoy, o dime: llamar a $sampleName."

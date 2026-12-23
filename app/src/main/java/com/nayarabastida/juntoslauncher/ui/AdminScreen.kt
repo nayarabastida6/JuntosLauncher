@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,12 +33,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -76,6 +80,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -91,47 +96,42 @@ import com.nayarabastida.juntoslauncher.LauncherSampleData
 import com.nayarabastida.juntoslauncher.MedicineAlarmScheduler
 import com.nayarabastida.juntoslauncher.MedicineReminder
 import com.nayarabastida.juntoslauncher.RadioStation
-import com.nayarabastida.juntoslauncher.ui.theme.CardBorder
-import com.nayarabastida.juntoslauncher.ui.theme.CardSurface
+import com.nayarabastida.juntoslauncher.TextScaleOption
 import com.nayarabastida.juntoslauncher.ui.theme.DangerRed
-import com.nayarabastida.juntoslauncher.ui.theme.InkPrimary
-import com.nayarabastida.juntoslauncher.ui.theme.InkSecondary
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
+import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
 import com.nayarabastida.juntoslauncher.ui.theme.StatusOkBg
 import com.nayarabastida.juntoslauncher.ui.theme.StatusOkInk
 import com.nayarabastida.juntoslauncher.ui.theme.StatusWarnBg
 import com.nayarabastida.juntoslauncher.ui.theme.StatusWarnInk
-import com.nayarabastida.juntoslauncher.ui.theme.WarmBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 
-/**
- * Pantalla de administración protegida por PIN para familiares o cuidadores:
- * - Estado de lanzador predeterminado y acceso a Ajustes del sistema (sin Device Owner)
- * - Gestor de contactos y favoritos
- * - Módulo opcional de Recordatorios de medicinas
- * - Gestor de emisoras de RADIO (Fase 3)
- * - Selector de aplicaciones y juegos aprobados para MÁS COSAS (Fase 3)
- * - Cambio de PIN de administración
- */
 @Composable
 fun AdminScreen(
+    textScaleOption: TextScaleOption = JuntosTheme.textScale,
+    highContrastEnabled: Boolean = JuntosTheme.colors.isHighContrast,
+    onTextScaleChange: (TextScaleOption) -> Unit = {},
+    onHighContrastChange: (Boolean) -> Unit = {},
     onBackHome: () -> Unit
 ) {
     val context = LocalContext.current
     val isInspectionMode = LocalInspectionMode.current
+    val colors = JuntosTheme.colors
 
     var isDefaultLauncher by remember {
-        mutableStateOf(
-            if (isInspectionMode) false else LauncherPreferences.isDefaultLauncher(context)
-        )
+        mutableStateOf(if (isInspectionMode) false else LauncherPreferences.isDefaultLauncher(context))
+    }
+    var isIgnoringBatteryOpt by remember {
+        mutableStateOf(if (isInspectionMode) false else LauncherPreferences.isIgnoringBatteryOptimizations(context))
+    }
+    var isUsingDefaultPin by remember {
+        mutableStateOf(if (isInspectionMode) true else LauncherPreferences.isUsingDefaultPin(context))
     }
 
-    // -------------------------------------------------------------------------
-    // ESTADO DE CONTACTOS Y FAVORITOS
-    // -------------------------------------------------------------------------
+    // Contactos y favoritos
     var contactsList by remember {
         mutableStateOf(
             if (isInspectionMode) LauncherSampleData.phoneBookContacts
@@ -157,20 +157,13 @@ fun AdminScreen(
         contactIsFavoriteInput = false
     }
 
-    // -------------------------------------------------------------------------
-    // ESTADO DEL MÓDULO DE MEDICINAS
-    // -------------------------------------------------------------------------
+    // Medicinas
     var medicinesEnabled by remember {
-        mutableStateOf(
-            if (isInspectionMode) false else LauncherPreferences.isMedicinesEnabled(context)
-        )
+        mutableStateOf(if (isInspectionMode) false else LauncherPreferences.isMedicinesEnabled(context))
     }
     var medicinesList by remember {
-        mutableStateOf(
-            if (isInspectionMode) emptyList() else LauncherPreferences.getMedicines(context)
-        )
+        mutableStateOf(if (isInspectionMode) emptyList() else LauncherPreferences.getMedicines(context))
     }
-
     var hasNotificationPermission by remember {
         mutableStateOf(
             if (isInspectionMode || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -183,16 +176,16 @@ fun AdminScreen(
             }
         )
     }
+    var notificationPermissionDeclined by remember { mutableStateOf(false) }
     var canExactAlarms by remember {
-        mutableStateOf(
-            if (isInspectionMode) true else MedicineAlarmScheduler.canScheduleExactAlarms(context)
-        )
+        mutableStateOf(if (isInspectionMode) true else MedicineAlarmScheduler.canScheduleExactAlarms(context))
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasNotificationPermission = granted
+        notificationPermissionDeclined = !granted
     }
 
     var editingMedicineId by remember { mutableStateOf<String?>(null) }
@@ -210,9 +203,7 @@ fun AdminScreen(
         medNoteInput = ""
     }
 
-    // -------------------------------------------------------------------------
-    // ESTADO DE EMISORAS DE RADIO (FASE 3)
-    // -------------------------------------------------------------------------
+    // Emisoras de radio
     var radioStationsList by remember {
         mutableStateOf(
             if (isInspectionMode) LauncherSampleData.defaultRadioStations
@@ -232,9 +223,7 @@ fun AdminScreen(
         stationSubtitleInput = ""
     }
 
-    // -------------------------------------------------------------------------
-    // ESTADO DE APPS Y JUEGOS APROBADOS EN MÁS COSAS (FASE 3)
-    // -------------------------------------------------------------------------
+    // Aplicaciones y juegos en MÁS COSAS
     var installedApps by remember {
         mutableStateOf(
             if (isInspectionMode) {
@@ -279,9 +268,7 @@ fun AdminScreen(
         }
     }
 
-    // -------------------------------------------------------------------------
-    // ESTADO DE CAMBIO DE PIN
-    // -------------------------------------------------------------------------
+    // Cambio de PIN
     var newPin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var pinFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -292,6 +279,7 @@ fun AdminScreen(
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     isDefaultLauncher = LauncherPreferences.isDefaultLauncher(context)
+                    isIgnoringBatteryOpt = LauncherPreferences.isIgnoringBatteryOptimizations(context)
                     canExactAlarms = MedicineAlarmScheduler.canScheduleExactAlarms(context)
                     hasNotificationPermission =
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -302,6 +290,9 @@ fun AdminScreen(
                                 Manifest.permission.POST_NOTIFICATIONS
                             ) == PackageManager.PERMISSION_GRANTED
                         }
+                    if (hasNotificationPermission) {
+                        notificationPermissionDeclined = false
+                    }
                     appsRefreshSignal++
                 }
             }
@@ -312,10 +303,7 @@ fun AdminScreen(
         }
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = WarmBackground
-    ) {
+    Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -339,23 +327,49 @@ fun AdminScreen(
                 ) {
                     Text(
                         text = "Administración de JuntosLauncher",
-                        fontSize = if (isTablet) 30.sp else 25.sp,
+                        fontSize = if (isTablet) 30.sp else 24.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = InkPrimary
+                        color = colors.inkPrimary
                     )
 
-                    // 1. Estado actual como lanzador predeterminado
+                    if (isUsingDefaultPin) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = StatusWarnBg,
+                            border = BorderStroke(colors.borderWidth, StatusWarnInk.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Warning,
+                                    contentDescription = null,
+                                    tint = StatusWarnInk,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = "Sigues usando el PIN por defecto (1234). Te recomendamos cambiarlo por uno propio al final de esta pantalla.",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = StatusWarnInk
+                                )
+                            }
+                        }
+                    }
+
+                    // 1. Lanzador predeterminado
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
                         color = if (isDefaultLauncher) StatusOkBg else StatusWarnBg,
                         border = BorderStroke(
-                            width = 1.5.dp,
-                            color = if (isDefaultLauncher) {
-                                StatusOkInk.copy(alpha = 0.35f)
-                            } else {
-                                StatusWarnInk.copy(alpha = 0.35f)
-                            }
+                            width = colors.borderWidth,
+                            color = if (isDefaultLauncher) StatusOkInk.copy(alpha = 0.45f) else StatusWarnInk.copy(alpha = 0.45f)
                         )
                     ) {
                         Row(
@@ -365,11 +379,7 @@ fun AdminScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (isDefaultLauncher) {
-                                    Icons.Rounded.CheckCircle
-                                } else {
-                                    Icons.Rounded.Warning
-                                },
+                                imageVector = if (isDefaultLauncher) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
                                 contentDescription = null,
                                 tint = if (isDefaultLauncher) StatusOkInk else StatusWarnInk,
                                 modifier = Modifier.size(32.dp)
@@ -377,11 +387,7 @@ fun AdminScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = if (isDefaultLauncher) {
-                                        "Lanzador predeterminado ACTIVO"
-                                    } else {
-                                        "Lanzador predeterminado NO configurado"
-                                    },
+                                    text = if (isDefaultLauncher) "Lanzador predeterminado ACTIVO" else "Lanzador predeterminado NO configurado",
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isDefaultLauncher) StatusOkInk else StatusWarnInk
@@ -400,12 +406,112 @@ fun AdminScreen(
                         }
                     }
 
-                    // 2. Configuración del sistema (sin Device Owner ni alterar la barra superior)
+                    // 2. Accesibilidad visual
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
-                        color = CardSurface,
-                        border = BorderStroke(1.5.dp, CardBorder)
+                        color = colors.surface,
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccessibilityNew,
+                                    contentDescription = null,
+                                    tint = colors.accentPrimary,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Accesibilidad visual",
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.inkPrimary
+                                )
+                            }
+
+                            Text(
+                                text = "Tamaño de texto",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.inkPrimary
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                TextScaleOption.entries.forEach { option ->
+                                    val selected = option == textScaleOption
+                                    OutlinedButton(
+                                        onClick = { onTextScaleChange(option) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(52.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = if (selected) MaterialTheme.colorScheme.primary else colors.background,
+                                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else colors.inkPrimary
+                                        ),
+                                        border = BorderStroke(
+                                            width = if (selected) 2.dp else colors.borderWidth,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else colors.cardBorder
+                                        )
+                                    ) {
+                                        Text(
+                                            text = option.label,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onHighContrastChange(!highContrastEnabled) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Modo alto contraste",
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.inkPrimary
+                                    )
+                                    Text(
+                                        text = "Refuerza bordes y contraste entre fondo y texto",
+                                        fontSize = 13.sp,
+                                        color = colors.inkSecondary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = highContrastEnabled,
+                                    onCheckedChange = onHighContrastChange
+                                )
+                            }
+                        }
+                    }
+
+                    // 3. Configuración del sistema y batería
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        color = colors.surface,
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
                         Column(
                             modifier = Modifier
@@ -417,7 +523,7 @@ fun AdminScreen(
                                 text = "Configuración del sistema",
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = InkPrimary
+                                color = colors.inkPrimary
                             )
 
                             Button(
@@ -429,11 +535,7 @@ fun AdminScreen(
                             ) {
                                 Icon(imageVector = Icons.Rounded.Home, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Elegir lanzador predeterminado",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text("Elegir lanzador predeterminado", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
 
                             OutlinedButton(
@@ -441,38 +543,61 @@ fun AdminScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(56.dp),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(colors.borderWidth, colors.cardBorder)
                             ) {
                                 Icon(imageVector = Icons.Rounded.Settings, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Abrir Ajustes del sistema",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text("Abrir Ajustes del sistema", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            OutlinedButton(
+                                onClick = { LauncherPreferences.openBatterySettings(context) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(colors.borderWidth, colors.cardBorder)
+                            ) {
+                                Icon(imageVector = Icons.Rounded.BatterySaver, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Ajustes de batería de la app", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
 
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = WarmBackground,
-                                border = BorderStroke(1.dp, CardBorder)
+                                color = colors.background,
+                                border = BorderStroke(1.dp, colors.cardBorder)
                             ) {
-                                Text(
-                                    text = "Nota: La barra superior de notificaciones del sistema se deja por defecto para evitar conflictos o comportamientos inesperados al abrir otras aplicaciones o juegos.",
-                                    fontSize = 13.sp,
-                                    color = InkSecondary,
-                                    modifier = Modifier.padding(12.dp)
-                                )
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = if (isIgnoringBatteryOpt) {
+                                            "Batería sin restricciones activa: buen ajuste para recordatorios puntuales."
+                                        } else {
+                                            "Consejo de batería: si activas recordatorios de medicinas, conviene poner JuntosLauncher en «Sin restricciones» en los ajustes de batería para que Android no retrase ni detenga las alarmas en reposo."
+                                        },
+                                        fontSize = 13.sp,
+                                        color = colors.inkSecondary
+                                    )
+                                    Text(
+                                        text = "Nota: La barra superior de notificaciones del sistema se deja por defecto para evitar conflictos al abrir otras aplicaciones o juegos.",
+                                        fontSize = 13.sp,
+                                        color = colors.inkSecondary
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // 3. Sección: Contactos y favoritos
+                    // 4. Contactos y favoritos
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
-                        color = CardSurface,
-                        border = BorderStroke(1.5.dp, CardBorder)
+                        color = colors.surface,
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
                         Column(
                             modifier = Modifier
@@ -484,7 +609,7 @@ fun AdminScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.People,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = colors.accentPrimary,
                                     modifier = Modifier.size(28.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -493,38 +618,34 @@ fun AdminScreen(
                                         text = "Contactos y favoritos",
                                         fontSize = 20.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = InkPrimary
+                                        color = colors.inkPrimary
                                     )
                                     Text(
                                         text = "Mostrando ${topThreeFavoriteIds.size} de 3 favoritos en Inicio",
                                         fontSize = 14.sp,
-                                        color = InkSecondary
+                                        color = colors.inkSecondary
                                     )
                                 }
                             }
 
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = WarmBackground,
-                                border = BorderStroke(1.dp, CardBorder)
+                                color = colors.background,
+                                border = BorderStroke(1.dp, colors.cardBorder)
                             ) {
                                 Text(
-                                    text = "Los 3 primeros contactos marcados como favoritos («Mostrar en pantalla principal») son los que aparecerán arriba en la pantalla de Inicio. Todos los contactos saldrán en LLAMAR y en PREGUNTAR.",
+                                    text = "Los 3 primeros contactos marcados como favoritos («Mostrar en pantalla principal») son los que aparecerán arriba en Inicio. Todos saldrán en LLAMAR y en PREGUNTAR.",
                                     fontSize = 14.sp,
-                                    color = InkSecondary,
+                                    color = colors.inkSecondary,
                                     modifier = Modifier.padding(12.dp)
                                 )
                             }
 
                             Text(
-                                text = if (editingContactId == null) {
-                                    "Añadir contacto nuevo"
-                                } else {
-                                    "Editando contacto seleccionado"
-                                },
+                                text = if (editingContactId == null) "Añadir contacto nuevo" else "Editando contacto seleccionado",
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = InkPrimary
+                                color = colors.inkPrimary
                             )
 
                             OutlinedTextField(
@@ -574,12 +695,12 @@ fun AdminScreen(
                                         text = "Mostrar en pantalla principal",
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = InkPrimary
+                                        color = colors.inkPrimary
                                     )
                                     Text(
                                         text = "Marcar como favorito en Inicio (máximo 3 visibles)",
                                         fontSize = 13.sp,
-                                        color = InkSecondary
+                                        color = colors.inkSecondary
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -626,18 +747,14 @@ fun AdminScreen(
 
                                         when {
                                             cleanName.isBlank() -> {
-                                                contactFormFeedback =
-                                                    false to "Escribe el nombre del contacto."
+                                                contactFormFeedback = false to "Escribe el nombre del contacto."
                                             }
                                             digitCount < 3 -> {
-                                                contactFormFeedback =
-                                                    false to "Introduce un número de teléfono válido."
+                                                contactFormFeedback = false to "Introduce un número de teléfono válido."
                                             }
                                             else -> {
-                                                val targetId =
-                                                    editingContactId ?: UUID.randomUUID().toString()
-                                                val existing =
-                                                    contactsList.firstOrNull { it.id == targetId }
+                                                val targetId = editingContactId ?: UUID.randomUUID().toString()
+                                                val existing = contactsList.firstOrNull { it.id == targetId }
                                                 val (bgColor, inkColor) = if (existing != null) {
                                                     existing.avatarBg to existing.avatarInk
                                                 } else {
@@ -655,10 +772,7 @@ fun AdminScreen(
                                                     photoRes = existing?.photoRes
                                                 )
 
-                                                contactsList = LauncherPreferences.upsertContact(
-                                                    context,
-                                                    updatedContact
-                                                )
+                                                contactsList = LauncherPreferences.upsertContact(context, updatedContact)
                                                 val wasEditing = editingContactId != null
                                                 clearContactForm()
                                                 contactFormFeedback = true to if (wasEditing) {
@@ -677,32 +791,24 @@ fun AdminScreen(
                                     Icon(imageVector = Icons.Rounded.PersonAdd, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (editingContactId == null) {
-                                            "Guardar contacto"
-                                        } else {
-                                            "Guardar cambios"
-                                        },
+                                        text = if (editingContactId == null) "Guardar contacto" else "Guardar cambios",
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
 
-                            HorizontalDivider(color = CardBorder)
+                            HorizontalDivider(color = colors.cardBorder)
 
                             Text(
                                 text = "Contactos guardados (${contactsList.size})",
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = InkPrimary
+                                color = colors.inkPrimary
                             )
 
                             if (contactsList.isEmpty()) {
-                                Text(
-                                    text = "No hay contactos guardados todavía.",
-                                    fontSize = 15.sp,
-                                    color = InkSecondary
-                                )
+                                Text("No hay contactos guardados todavía.", fontSize = 15.sp, color = colors.inkSecondary)
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     contactsList.forEach { contact ->
@@ -711,10 +817,7 @@ fun AdminScreen(
                                             isShownOnHome = contact.id in topThreeFavoriteIds,
                                             onToggleFavorite = { checked ->
                                                 val updated = contact.copy(isFavorite = checked)
-                                                contactsList = LauncherPreferences.upsertContact(
-                                                    context,
-                                                    updated
-                                                )
+                                                contactsList = LauncherPreferences.upsertContact(context, updated)
                                                 if (editingContactId == contact.id) {
                                                     contactIsFavoriteInput = checked
                                                 }
@@ -728,13 +831,8 @@ fun AdminScreen(
                                                 contactFormFeedback = null
                                             },
                                             onDelete = {
-                                                contactsList = LauncherPreferences.deleteContact(
-                                                    context,
-                                                    contact.id
-                                                )
-                                                if (editingContactId == contact.id) {
-                                                    clearContactForm()
-                                                }
+                                                contactsList = LauncherPreferences.deleteContact(context, contact.id)
+                                                if (editingContactId == contact.id) clearContactForm()
                                                 contactFormFeedback = null
                                             }
                                         )
@@ -744,12 +842,12 @@ fun AdminScreen(
                         }
                     }
 
-                    // 4. Sección: Aplicaciones y juegos en MÁS COSAS (Fase 3)
+                    // 5. Aplicaciones y juegos en MÁS COSAS
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
-                        color = CardSurface,
-                        border = BorderStroke(1.5.dp, CardBorder)
+                        color = colors.surface,
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
                         Column(
                             modifier = Modifier
@@ -761,7 +859,7 @@ fun AdminScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Apps,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = colors.accentPrimary,
                                     modifier = Modifier.size(28.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -770,47 +868,37 @@ fun AdminScreen(
                                         text = "Aplicaciones y juegos en MÁS COSAS",
                                         fontSize = 20.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = InkPrimary
+                                        color = colors.inkPrimary
                                     )
                                     Text(
                                         text = "${approvedPackages.size} aprobadas para mostrarse al usuario",
                                         fontSize = 14.sp,
-                                        color = InkSecondary
+                                        color = colors.inkSecondary
                                     )
                                 }
                             }
 
                             Text(
-                                text = "Marca las aplicaciones o juegos instalados (por ejemplo, La Brisca) que quieres que aparezcan dentro de MÁS COSAS.",
+                                text = "Marca las aplicaciones o juegos instalados que quieres que aparezcan dentro de MÁS COSAS.",
                                 fontSize = 14.sp,
-                                color = InkSecondary
+                                color = colors.inkSecondary
                             )
 
                             OutlinedTextField(
                                 value = appSearchQuery,
                                 onValueChange = { appSearchQuery = it },
                                 label = { Text("Buscar aplicación o juego") },
-                                leadingIcon = {
-                                    Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
-                                },
+                                leadingIcon = { Icon(imageVector = Icons.Rounded.Search, contentDescription = null) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
 
                             when {
                                 isLoadingApps -> {
-                                    Text(
-                                        text = "Cargando aplicaciones instaladas…",
-                                        fontSize = 15.sp,
-                                        color = InkSecondary
-                                    )
+                                    Text("Cargando aplicaciones instaladas…", fontSize = 15.sp, color = colors.inkSecondary)
                                 }
                                 filteredApps.isEmpty() -> {
-                                    Text(
-                                        text = "No se encontraron aplicaciones con ese nombre.",
-                                        fontSize = 15.sp,
-                                        color = InkSecondary
-                                    )
+                                    Text("No se encontraron aplicaciones con ese nombre.", fontSize = 15.sp, color = colors.inkSecondary)
                                 }
                                 else -> {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -834,12 +922,12 @@ fun AdminScreen(
                         }
                     }
 
-                    // 5. Sección: Emisoras de RADIO (Fase 3)
+                    // 6. Emisoras de radio
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
-                        color = CardSurface,
-                        border = BorderStroke(1.5.dp, CardBorder)
+                        color = colors.surface,
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
                         Column(
                             modifier = Modifier
@@ -851,7 +939,7 @@ fun AdminScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Radio,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = colors.accentPrimary,
                                     modifier = Modifier.size(28.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -860,25 +948,21 @@ fun AdminScreen(
                                         text = "Emisoras de radio",
                                         fontSize = 20.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = InkPrimary
+                                        color = colors.inkPrimary
                                     )
                                     Text(
                                         text = "${radioStationsList.count { it.isEnabled }} activas de ${radioStationsList.size} guardadas",
                                         fontSize = 14.sp,
-                                        color = InkSecondary
+                                        color = colors.inkSecondary
                                     )
                                 }
                             }
 
                             Text(
-                                text = if (editingStationId == null) {
-                                    "Añadir nueva emisora"
-                                } else {
-                                    "Editando emisora seleccionada"
-                                },
+                                text = if (editingStationId == null) "Añadir nueva emisora" else "Editando emisora seleccionada",
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = InkPrimary
+                                color = colors.inkPrimary
                             )
 
                             OutlinedTextField(
@@ -950,18 +1034,14 @@ fun AdminScreen(
 
                                         when {
                                             cleanName.isBlank() -> {
-                                                stationFormFeedback =
-                                                    false to "Escribe el nombre de la emisora."
+                                                stationFormFeedback = false to "Escribe el nombre de la emisora."
                                             }
                                             !isValidUrl -> {
-                                                stationFormFeedback =
-                                                    false to "La URL debe empezar por https:// o http://"
+                                                stationFormFeedback = false to "La URL debe empezar por https:// o http://"
                                             }
                                             else -> {
-                                                val targetId =
-                                                    editingStationId ?: UUID.randomUUID().toString()
-                                                val existing =
-                                                    radioStationsList.firstOrNull { it.id == targetId }
+                                                val targetId = editingStationId ?: UUID.randomUUID().toString()
+                                                val existing = radioStationsList.firstOrNull { it.id == targetId }
                                                 val updatedStation = RadioStation(
                                                     id = targetId,
                                                     name = cleanName,
@@ -970,10 +1050,7 @@ fun AdminScreen(
                                                     isEnabled = existing?.isEnabled ?: true
                                                 )
 
-                                                radioStationsList = LauncherPreferences.upsertRadioStation(
-                                                    context,
-                                                    updatedStation
-                                                )
+                                                radioStationsList = LauncherPreferences.upsertRadioStation(context, updatedStation)
                                                 val wasEditing = editingStationId != null
                                                 clearStationForm()
                                                 stationFormFeedback = true to if (wasEditing) {
@@ -992,32 +1069,24 @@ fun AdminScreen(
                                     Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (editingStationId == null) {
-                                            "Guardar emisora"
-                                        } else {
-                                            "Guardar cambios"
-                                        },
+                                        text = if (editingStationId == null) "Guardar emisora" else "Guardar cambios",
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
 
-                            HorizontalDivider(color = CardBorder)
+                            HorizontalDivider(color = colors.cardBorder)
 
                             Text(
                                 text = "Emisoras guardadas (${radioStationsList.size})",
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = InkPrimary
+                                color = colors.inkPrimary
                             )
 
                             if (radioStationsList.isEmpty()) {
-                                Text(
-                                    text = "No hay emisoras guardadas.",
-                                    fontSize = 15.sp,
-                                    color = InkSecondary
-                                )
+                                Text("No hay emisoras guardadas.", fontSize = 15.sp, color = colors.inkSecondary)
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     radioStationsList.forEach { station ->
@@ -1025,10 +1094,7 @@ fun AdminScreen(
                                             station = station,
                                             onToggleEnabled = { checked ->
                                                 val updated = station.copy(isEnabled = checked)
-                                                radioStationsList = LauncherPreferences.upsertRadioStation(
-                                                    context,
-                                                    updated
-                                                )
+                                                radioStationsList = LauncherPreferences.upsertRadioStation(context, updated)
                                             },
                                             onEdit = {
                                                 editingStationId = station.id
@@ -1038,13 +1104,8 @@ fun AdminScreen(
                                                 stationFormFeedback = null
                                             },
                                             onDelete = {
-                                                radioStationsList = LauncherPreferences.deleteRadioStation(
-                                                    context,
-                                                    station.id
-                                                )
-                                                if (editingStationId == station.id) {
-                                                    clearStationForm()
-                                                }
+                                                radioStationsList = LauncherPreferences.deleteRadioStation(context, station.id)
+                                                if (editingStationId == station.id) clearStationForm()
                                                 stationFormFeedback = null
                                             }
                                         )
@@ -1054,12 +1115,12 @@ fun AdminScreen(
                         }
                     }
 
-                    // 6. Módulo de Recordatorios de Medicinas (desactivado por defecto)
+                    // 7. Recordatorios de medicinas
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
-                        color = CardSurface,
-                        border = BorderStroke(1.5.dp, CardBorder)
+                        color = colors.surface,
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
                         Column(
                             modifier = Modifier
@@ -1079,7 +1140,7 @@ fun AdminScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Medication,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = colors.accentPrimary,
                                         modifier = Modifier.size(28.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
@@ -1088,7 +1149,7 @@ fun AdminScreen(
                                             text = "Recordatorios de medicinas",
                                             fontSize = 20.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = InkPrimary
+                                            color = colors.inkPrimary
                                         )
                                         Text(
                                             text = if (medicinesEnabled) {
@@ -1097,7 +1158,7 @@ fun AdminScreen(
                                                 "Desactivado. Actívalo para programar tomas."
                                             },
                                             fontSize = 14.sp,
-                                            color = InkSecondary
+                                            color = colors.inkSecondary
                                         )
                                     }
                                 }
@@ -1126,8 +1187,32 @@ fun AdminScreen(
                                 )
                             }
 
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = colors.background,
+                                border = BorderStroke(1.dp, colors.cardBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = null,
+                                        tint = colors.inkSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Es una herramienta de recordatorio personal y no sustituye un sistema médico ni supervisión sanitaria.",
+                                        fontSize = 13.sp,
+                                        color = colors.inkSecondary
+                                    )
+                                }
+                            }
+
                             if (medicinesEnabled) {
-                                HorizontalDivider(color = CardBorder)
+                                HorizontalDivider(color = colors.cardBorder)
 
                                 if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                     Surface(
@@ -1142,24 +1227,34 @@ fun AdminScreen(
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Text(
-                                                text = "Permiso de notificaciones pendiente: sin él, el aviso no aparecerá si la tablet está bloqueada.",
+                                                text = if (notificationPermissionDeclined) {
+                                                    "Las notificaciones fueron denegadas. Actívalas en los ajustes de notificaciones para recibir los avisos."
+                                                } else {
+                                                    "Permiso de notificaciones pendiente: sin él, el aviso no aparecerá si la tablet está bloqueada."
+                                                },
                                                 fontSize = 14.sp,
                                                 color = StatusWarnInk,
                                                 fontWeight = FontWeight.Medium
                                             )
-                                            OutlinedButton(
-                                                onClick = {
-                                                    notificationPermissionLauncher.launch(
-                                                        Manifest.permission.POST_NOTIFICATIONS
-                                                    )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                if (!notificationPermissionDeclined) {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            notificationPermissionLauncher.launch(
+                                                                Manifest.permission.POST_NOTIFICATIONS
+                                                            )
+                                                        }
+                                                    ) {
+                                                        Icon(imageVector = Icons.Rounded.NotificationsActive, contentDescription = null)
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text("Permitir", fontWeight = FontWeight.Bold)
+                                                    }
                                                 }
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.NotificationsActive,
-                                                    contentDescription = null
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Permitir notificaciones", fontWeight = FontWeight.Bold)
+                                                OutlinedButton(
+                                                    onClick = { LauncherPreferences.openAppNotificationSettings(context) }
+                                                ) {
+                                                    Text("Ajustes de notificaciones", fontWeight = FontWeight.Bold)
+                                                }
                                             }
                                         }
                                     }
@@ -1184,14 +1279,9 @@ fun AdminScreen(
                                                 fontWeight = FontWeight.Medium
                                             )
                                             OutlinedButton(
-                                                onClick = {
-                                                    LauncherPreferences.openExactAlarmSettings(context)
-                                                }
+                                                onClick = { LauncherPreferences.openExactAlarmSettings(context) }
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Schedule,
-                                                    contentDescription = null
-                                                )
+                                                Icon(imageVector = Icons.Rounded.Schedule, contentDescription = null)
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text("Permitir alarmas exactas", fontWeight = FontWeight.Bold)
                                             }
@@ -1200,14 +1290,10 @@ fun AdminScreen(
                                 }
 
                                 Text(
-                                    text = if (editingMedicineId == null) {
-                                        "Añadir nueva toma"
-                                    } else {
-                                        "Editando toma seleccionada"
-                                    },
+                                    text = if (editingMedicineId == null) "Añadir nueva toma" else "Editando toma seleccionada",
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = InkPrimary
+                                    color = colors.inkPrimary
                                 )
 
                                 OutlinedTextField(
@@ -1329,32 +1415,24 @@ fun AdminScreen(
                                         Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = if (editingMedicineId == null) {
-                                                "Guardar medicina"
-                                            } else {
-                                                "Guardar cambios"
-                                            },
+                                            text = if (editingMedicineId == null) "Guardar medicina" else "Guardar cambios",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
 
-                                HorizontalDivider(color = CardBorder)
+                                HorizontalDivider(color = colors.cardBorder)
 
                                 Text(
                                     text = "Tomas guardadas (${medicinesList.size})",
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = InkPrimary
+                                    color = colors.inkPrimary
                                 )
 
                                 if (medicinesList.isEmpty()) {
-                                    Text(
-                                        text = "Todavía no hay ninguna medicina añadida.",
-                                        fontSize = 15.sp,
-                                        color = InkSecondary
-                                    )
+                                    Text("Todavía no hay ninguna medicina añadida.", fontSize = 15.sp, color = colors.inkSecondary)
                                 } else {
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         medicinesList.forEach { medicine ->
@@ -1362,10 +1440,7 @@ fun AdminScreen(
                                                 medicine = medicine,
                                                 onToggleEnabled = { checked ->
                                                     val updated = medicine.copy(isEnabled = checked)
-                                                    medicinesList = LauncherPreferences.upsertMedicine(
-                                                        context,
-                                                        updated
-                                                    )
+                                                    medicinesList = LauncherPreferences.upsertMedicine(context, updated)
                                                     if (checked) {
                                                         MedicineAlarmScheduler.scheduleMedicine(context, updated)
                                                     } else {
@@ -1382,13 +1457,8 @@ fun AdminScreen(
                                                 },
                                                 onDelete = {
                                                     MedicineAlarmScheduler.cancelMedicine(context, medicine.id)
-                                                    medicinesList = LauncherPreferences.deleteMedicine(
-                                                        context,
-                                                        medicine.id
-                                                    )
-                                                    if (editingMedicineId == medicine.id) {
-                                                        clearMedicineForm()
-                                                    }
+                                                    medicinesList = LauncherPreferences.deleteMedicine(context, medicine.id)
+                                                    if (editingMedicineId == medicine.id) clearMedicineForm()
                                                 }
                                             )
                                         }
@@ -1398,12 +1468,12 @@ fun AdminScreen(
                         }
                     }
 
-                    // 7. Cambio de PIN guardado en SharedPreferences
+                    // 8. Cambio de PIN (SHA-256 + salt)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
-                        color = CardSurface,
-                        border = BorderStroke(1.5.dp, CardBorder)
+                        color = colors.surface,
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
                         Column(
                             modifier = Modifier
@@ -1412,25 +1482,30 @@ fun AdminScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lock,
-                                    contentDescription = null,
-                                    tint = InkPrimary
-                                )
+                                Icon(imageVector = Icons.Rounded.Lock, contentDescription = null, tint = colors.inkPrimary)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "Cambiar PIN de administración",
                                     fontSize = 19.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = InkPrimary
+                                    color = colors.inkPrimary
                                 )
                             }
 
-                            Text(
-                                text = "Introduce un nuevo PIN numérico de al menos 4 cifras.",
-                                fontSize = 14.sp,
-                                color = InkSecondary
-                            )
+                            if (isUsingDefaultPin) {
+                                Text(
+                                    text = "Aviso: Estás usando el PIN por defecto (1234). Cámbialo por un código numérico propio de al menos 4 cifras.",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = StatusWarnInk
+                                )
+                            } else {
+                                Text(
+                                    text = "PIN propio configurado (guardado con cifrado local SHA-256). Introduce uno nuevo si deseas cambiarlo.",
+                                    fontSize = 14.sp,
+                                    color = colors.inkSecondary
+                                )
+                            }
 
                             OutlinedTextField(
                                 value = newPin,
@@ -1475,17 +1550,14 @@ fun AdminScreen(
                             Button(
                                 onClick = {
                                     when {
-                                        newPin.length < 4 -> {
-                                            pinFeedback = false to "El PIN debe tener al menos 4 dígitos."
-                                        }
-                                        newPin != confirmPin -> {
-                                            pinFeedback = false to "Los dos PIN no coinciden."
-                                        }
+                                        newPin.length < 4 -> pinFeedback = false to "El PIN debe tener al menos 4 dígitos."
+                                        newPin != confirmPin -> pinFeedback = false to "Los dos PIN no coinciden."
                                         else -> {
                                             LauncherPreferences.saveAdminPin(context, newPin)
+                                            isUsingDefaultPin = LauncherPreferences.isUsingDefaultPin(context)
                                             newPin = ""
                                             confirmPin = ""
-                                            pinFeedback = true to "PIN actualizado correctamente."
+                                            pinFeedback = true to "PIN actualizado de forma segura."
                                         }
                                     }
                                 },
@@ -1494,39 +1566,25 @@ fun AdminScreen(
                                     .height(52.dp),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
-                                Text(
-                                    text = "Guardar nuevo PIN",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text("Guardar nuevo PIN", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // 8. Botón grande para volver al lanzador
+                    // 9. Volver al inicio
                     Button(
                         onClick = onBackHome,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(68.dp),
                         shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        )
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Home,
-                            contentDescription = null,
-                            modifier = Modifier.size(28.dp)
-                        )
+                        Icon(imageVector = Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(28.dp))
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "VOLVER AL INICIO",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
+                        Text("VOLVER AL INICIO", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
@@ -1542,11 +1600,12 @@ private fun ContactAdminRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val colors = JuntosTheme.colors
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = WarmBackground,
-        border = BorderStroke(1.dp, CardBorder)
+        color = colors.background,
+        border = BorderStroke(1.dp, colors.cardBorder)
     ) {
         Row(
             modifier = Modifier
@@ -1566,36 +1625,20 @@ private fun ContactAdminRow(
                     text = contact.name.firstOrNull()?.uppercase() ?: "?",
                     fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = contact.avatarInk
+                    color = if (colors.isHighContrast) colors.inkPrimary else contact.avatarInk
                 )
             }
 
             Spacer(modifier = Modifier.width(10.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = contact.name,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = InkPrimary
-                )
-                val subtitle = if (contact.relation.isNotBlank()) {
-                    "${contact.phoneNumber} · ${contact.relation}"
-                } else {
-                    contact.phoneNumber
-                }
-                Text(
-                    text = subtitle,
-                    fontSize = 14.sp,
-                    color = InkSecondary
-                )
+                Text(contact.name, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+                val subtitle = if (contact.relation.isNotBlank()) "${contact.phoneNumber} · ${contact.relation}" else contact.phoneNumber
+                Text(subtitle, fontSize = 14.sp, color = colors.inkSecondary)
 
                 if (isShownOnHome) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = StatusOkBg
-                    ) {
+                    Surface(shape = RoundedCornerShape(50), color = StatusOkBg) {
                         Text(
                             text = "EN INICIO",
                             fontSize = 11.sp,
@@ -1606,10 +1649,7 @@ private fun ContactAdminRow(
                     }
                 } else if (contact.isFavorite) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = StatusWarnBg
-                    ) {
+                    Surface(shape = RoundedCornerShape(50), color = StatusWarnBg) {
                         Text(
                             text = "FAVORITO (en espera, ya hay 3)",
                             fontSize = 11.sp,
@@ -1621,25 +1661,12 @@ private fun ContactAdminRow(
                 }
             }
 
-            Switch(
-                checked = contact.isFavorite,
-                onCheckedChange = onToggleFavorite
-            )
-
+            Switch(checked = contact.isFavorite, onCheckedChange = onToggleFavorite)
             IconButton(onClick = onEdit) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Editar ${contact.name}",
-                    tint = MaterialTheme.colorScheme.primary
-                )
+                Icon(Icons.Rounded.Edit, contentDescription = "Editar ${contact.name}", tint = colors.accentPrimary)
             }
-
             IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Rounded.Delete,
-                    contentDescription = "Eliminar ${contact.name}",
-                    tint = DangerRed
-                )
+                Icon(Icons.Rounded.Delete, contentDescription = "Eliminar ${contact.name}", tint = DangerRed)
             }
         }
     }
@@ -1651,14 +1678,15 @@ private fun ApprovedAppAdminRow(
     isApproved: Boolean,
     onToggleApproved: (Boolean) -> Unit
 ) {
+    val colors = JuntosTheme.colors
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .clickable { onToggleApproved(!isApproved) },
         shape = RoundedCornerShape(14.dp),
-        color = WarmBackground,
-        border = BorderStroke(1.dp, CardBorder)
+        color = colors.background,
+        border = BorderStroke(1.dp, colors.cardBorder)
     ) {
         Row(
             modifier = Modifier
@@ -1679,7 +1707,7 @@ private fun ApprovedAppAdminRow(
                 Icon(
                     imageVector = Icons.Rounded.Apps,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = colors.accentPrimary,
                     modifier = Modifier.size(38.dp)
                 )
             }
@@ -1691,25 +1719,21 @@ private fun ApprovedAppAdminRow(
                     text = app.label,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = InkPrimary,
+                    color = colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = app.packageName,
                     fontSize = 12.sp,
-                    color = InkSecondary,
+                    color = colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
             Spacer(modifier = Modifier.width(8.dp))
-
-            Switch(
-                checked = isApproved,
-                onCheckedChange = onToggleApproved
-            )
+            Switch(checked = isApproved, onCheckedChange = onToggleApproved)
         }
     }
 }
@@ -1721,11 +1745,12 @@ private fun RadioStationAdminRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val colors = JuntosTheme.colors
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = WarmBackground,
-        border = BorderStroke(1.dp, CardBorder)
+        color = colors.background,
+        border = BorderStroke(1.dp, colors.cardBorder)
     ) {
         Row(
             modifier = Modifier
@@ -1734,47 +1759,25 @@ private fun RadioStationAdminRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = station.name,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = InkPrimary
-                )
+                Text(station.name, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
                 if (station.subtitle.isNotBlank()) {
-                    Text(
-                        text = station.subtitle,
-                        fontSize = 14.sp,
-                        color = InkSecondary
-                    )
+                    Text(station.subtitle, fontSize = 14.sp, color = colors.inkSecondary)
                 }
                 Text(
                     text = station.streamUrl,
                     fontSize = 12.sp,
-                    color = InkSecondary,
+                    color = colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Switch(
-                checked = station.isEnabled,
-                onCheckedChange = onToggleEnabled
-            )
-
+            Switch(checked = station.isEnabled, onCheckedChange = onToggleEnabled)
             IconButton(onClick = onEdit) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Editar ${station.name}",
-                    tint = MaterialTheme.colorScheme.primary
-                )
+                Icon(Icons.Rounded.Edit, contentDescription = "Editar ${station.name}", tint = colors.accentPrimary)
             }
-
             IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Rounded.Delete,
-                    contentDescription = "Eliminar ${station.name}",
-                    tint = DangerRed
-                )
+                Icon(Icons.Rounded.Delete, contentDescription = "Eliminar ${station.name}", tint = DangerRed)
             }
         }
     }
@@ -1787,11 +1790,12 @@ private fun MedicineAdminRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val colors = JuntosTheme.colors
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = WarmBackground,
-        border = BorderStroke(1.dp, CardBorder)
+        color = colors.background,
+        border = BorderStroke(1.dp, colors.cardBorder)
     ) {
         Row(
             modifier = Modifier
@@ -1804,36 +1808,19 @@ private fun MedicineAdminRow(
                     text = "${medicine.formattedTime()} · ${medicine.name}",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = InkPrimary
+                    color = colors.inkPrimary
                 )
                 if (medicine.note.isNotBlank()) {
-                    Text(
-                        text = medicine.note,
-                        fontSize = 14.sp,
-                        color = InkSecondary
-                    )
+                    Text(medicine.note, fontSize = 14.sp, color = colors.inkSecondary)
                 }
             }
 
-            Switch(
-                checked = medicine.isEnabled,
-                onCheckedChange = onToggleEnabled
-            )
-
+            Switch(checked = medicine.isEnabled, onCheckedChange = onToggleEnabled)
             IconButton(onClick = onEdit) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Editar ${medicine.name}",
-                    tint = MaterialTheme.colorScheme.primary
-                )
+                Icon(Icons.Rounded.Edit, contentDescription = "Editar ${medicine.name}", tint = colors.accentPrimary)
             }
-
             IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Rounded.Delete,
-                    contentDescription = "Eliminar ${medicine.name}",
-                    tint = DangerRed
-                )
+                Icon(Icons.Rounded.Delete, contentDescription = "Eliminar ${medicine.name}", tint = DangerRed)
             }
         }
     }

@@ -58,27 +58,19 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nayarabastida.juntoslauncher.FavoriteContact
 import com.nayarabastida.juntoslauncher.LauncherPreferences
 import com.nayarabastida.juntoslauncher.LauncherSampleData
-import com.nayarabastida.juntoslauncher.ui.theme.CardBorder
-import com.nayarabastida.juntoslauncher.ui.theme.CardSurface
-import com.nayarabastida.juntoslauncher.ui.theme.InkPrimary
-import com.nayarabastida.juntoslauncher.ui.theme.InkSecondary
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
+import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
 import com.nayarabastida.juntoslauncher.ui.theme.TileCallBg
 import com.nayarabastida.juntoslauncher.ui.theme.TileCallBorder
 import com.nayarabastida.juntoslauncher.ui.theme.TileCallInk
-import com.nayarabastida.juntoslauncher.ui.theme.WarmBackground
 
-/**
- * Pantalla de agenda visual grande para el botón LLAMAR.
- * Carga dinámicamente la lista guardada en LauncherPreferences
- * y reutiliza ContactActionDialog (Llamada normal / Videollamada WhatsApp / Cancelar).
- */
 @Composable
 fun CallsScreen(
     onBackHome: () -> Unit
 ) {
     val context = LocalContext.current
     val isInspectionMode = LocalInspectionMode.current
+    val colors = JuntosTheme.colors
 
     var contacts by remember {
         mutableStateOf(
@@ -88,7 +80,6 @@ fun CallsScreen(
     }
     var selectedContact by remember { mutableStateOf<FavoriteContact?>(null) }
 
-    // Recargamos la lista cada vez que la pantalla vuelve a primer plano
     if (!isInspectionMode) {
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner) {
@@ -106,7 +97,7 @@ fun CallsScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = WarmBackground
+        color = colors.background
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -131,13 +122,13 @@ fun CallsScreen(
                     text = "LLAMAR A UN CONTACTO",
                     fontSize = if (isTablet) 30.sp else 24.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = InkPrimary
+                    color = colors.inkPrimary
                 )
 
                 Text(
                     text = "Toca sobre la persona con la que quieras hablar.",
                     fontSize = 17.sp,
-                    color = InkSecondary
+                    color = colors.inkSecondary
                 )
 
                 if (contacts.isEmpty()) {
@@ -151,7 +142,7 @@ fun CallsScreen(
                             text = "No hay contactos guardados todavía.\nUn familiar puede añadirlos desde Administración.",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = InkSecondary,
+                            color = colors.inkSecondary,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -225,7 +216,9 @@ private fun PhoneBookContactCard(
     isTablet: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = JuntosTheme.colors
     val avatarSize = if (isTablet) 72.dp else 62.dp
+    val avatarBorder = if (colors.isHighContrast) colors.cardBorder else contact.avatarInk.copy(alpha = 0.25f)
 
     Surface(
         modifier = Modifier
@@ -233,8 +226,8 @@ private fun PhoneBookContactCard(
             .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(22.dp),
-        color = CardSurface,
-        border = BorderStroke(1.5.dp, CardBorder),
+        color = colors.surface,
+        border = BorderStroke(colors.borderWidth, colors.cardBorder),
         shadowElevation = 2.dp
     ) {
         Row(
@@ -251,7 +244,7 @@ private fun PhoneBookContactCard(
                     modifier = Modifier
                         .size(avatarSize)
                         .clip(CircleShape)
-                        .border(2.dp, contact.avatarInk.copy(alpha = 0.25f), CircleShape)
+                        .border(2.dp, avatarBorder, CircleShape)
                 )
             } else {
                 Box(
@@ -259,14 +252,14 @@ private fun PhoneBookContactCard(
                         .size(avatarSize)
                         .clip(CircleShape)
                         .background(contact.avatarBg)
-                        .border(2.dp, contact.avatarInk.copy(alpha = 0.25f), CircleShape),
+                        .border(2.dp, avatarBorder, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = contact.name.firstOrNull()?.uppercase() ?: "?",
                         fontSize = 28.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = contact.avatarInk
+                        color = if (colors.isHighContrast) colors.inkPrimary else contact.avatarInk
                     )
                 }
             }
@@ -276,9 +269,9 @@ private fun PhoneBookContactCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = contact.name,
-                    fontSize = if (isTablet) 24.sp else 21.sp,
+                    fontSize = if (isTablet) 24.sp else 20.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = InkPrimary,
+                    color = colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -288,7 +281,7 @@ private fun PhoneBookContactCard(
                         text = contact.relation,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = InkSecondary
+                        color = colors.inkSecondary
                     )
                 }
             }
@@ -296,12 +289,15 @@ private fun PhoneBookContactCard(
             Surface(
                 shape = CircleShape,
                 color = TileCallBg,
-                border = BorderStroke(1.5.dp, TileCallBorder)
+                border = BorderStroke(
+                    width = colors.borderWidth,
+                    color = if (colors.isHighContrast) colors.cardBorder else TileCallBorder
+                )
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Call,
                     contentDescription = null,
-                    tint = TileCallInk,
+                    tint = if (colors.isHighContrast) colors.inkPrimary else TileCallInk,
                     modifier = Modifier
                         .padding(12.dp)
                         .size(26.dp)

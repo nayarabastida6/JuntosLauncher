@@ -69,11 +69,8 @@ import com.nayarabastida.juntoslauncher.LauncherSampleData
 import com.nayarabastida.juntoslauncher.RadioPlaybackState
 import com.nayarabastida.juntoslauncher.RadioPlayerController
 import com.nayarabastida.juntoslauncher.RadioStation
-import com.nayarabastida.juntoslauncher.ui.theme.CardBorder
-import com.nayarabastida.juntoslauncher.ui.theme.CardSurface
-import com.nayarabastida.juntoslauncher.ui.theme.InkPrimary
-import com.nayarabastida.juntoslauncher.ui.theme.InkSecondary
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
+import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
 import com.nayarabastida.juntoslauncher.ui.theme.StatusWarnBg
 import com.nayarabastida.juntoslauncher.ui.theme.StatusWarnInk
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskBg
@@ -88,21 +85,15 @@ import com.nayarabastida.juntoslauncher.ui.theme.TileCameraInk
 import com.nayarabastida.juntoslauncher.ui.theme.TileRadioBg
 import com.nayarabastida.juntoslauncher.ui.theme.TileRadioBorder
 import com.nayarabastida.juntoslauncher.ui.theme.TileRadioInk
-import com.nayarabastida.juntoslauncher.ui.theme.WarmBackground
 import kotlinx.coroutines.delay
 
-/**
- * Pantalla RADIO pensada para personas mayores:
- * - Emisoras españolas precargadas y configurables desde Administración
- * - Controles grandes PLAY / STOP y volumen (- / +)
- * - Liberación segura del MediaPlayer al salir de la pantalla
- */
 @Composable
 fun RadioScreen(
     onBackHome: () -> Unit
 ) {
     val context = LocalContext.current
     val isInspectionMode = LocalInspectionMode.current
+    val colors = JuntosTheme.colors
 
     var stations by remember {
         mutableStateOf(
@@ -119,7 +110,6 @@ fun RadioScreen(
         mutableIntStateOf(if (isInspectionMode) 65 else controller.getVolumePercent())
     }
 
-    // Liberamos el reproductor automáticamente al salir de RadioScreen para evitar fugas
     if (!isInspectionMode) {
         DisposableEffect(controller) {
             onDispose {
@@ -127,7 +117,6 @@ fun RadioScreen(
             }
         }
 
-        // Sincronizamos emisoras y volumen si el usuario vuelve desde fuera o pulsa botones físicos
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner, context) {
             val observer = LifecycleEventObserver { _, event ->
@@ -164,7 +153,6 @@ fun RadioScreen(
         }
     }
 
-    // Tiempo máximo de espera al conectar para evitar que quede conectando indefinidamente
     val playbackState = controller.playbackState
     LaunchedEffect(playbackState) {
         if (playbackState is RadioPlaybackState.Buffering) {
@@ -190,7 +178,7 @@ fun RadioScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = WarmBackground
+        color = colors.background
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -219,7 +207,7 @@ fun RadioScreen(
                                 text = "RADIO",
                                 fontSize = if (isTablet) 30.sp else 24.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = InkPrimary
+                                color = colors.inkPrimary
                             )
 
                             RadioStatusCard(
@@ -273,7 +261,7 @@ fun RadioScreen(
                         text = "RADIO",
                         fontSize = if (isTablet) 30.sp else 24.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = InkPrimary
+                        color = colors.inkPrimary
                     )
 
                     RadioStatusCard(
@@ -325,23 +313,26 @@ private fun RadioStatusCard(
     selectedStation: RadioStation?,
     isTablet: Boolean
 ) {
+    val colors = JuntosTheme.colors
     val bgColor = when (playbackState) {
         is RadioPlaybackState.Playing -> TileCallBg
         is RadioPlaybackState.Buffering -> TileAskBg
         is RadioPlaybackState.Error -> StatusWarnBg
-        else -> CardSurface
+        else -> colors.surface
     }
-    val borderColor = when (playbackState) {
-        is RadioPlaybackState.Playing -> TileCallBorder
-        is RadioPlaybackState.Buffering -> TileAskBorder
-        is RadioPlaybackState.Error -> StatusWarnInk.copy(alpha = 0.5f)
-        else -> CardBorder
+    val borderColor = when {
+        colors.isHighContrast -> colors.cardBorder
+        playbackState is RadioPlaybackState.Playing -> TileCallBorder
+        playbackState is RadioPlaybackState.Buffering -> TileAskBorder
+        playbackState is RadioPlaybackState.Error -> StatusWarnInk.copy(alpha = 0.5f)
+        else -> colors.cardBorder
     }
-    val textColor = when (playbackState) {
-        is RadioPlaybackState.Playing -> TileCallInk
-        is RadioPlaybackState.Buffering -> TileAskInk
-        is RadioPlaybackState.Error -> StatusWarnInk
-        else -> InkPrimary
+    val textColor = when {
+        colors.isHighContrast -> colors.inkPrimary
+        playbackState is RadioPlaybackState.Playing -> TileCallInk
+        playbackState is RadioPlaybackState.Buffering -> TileAskInk
+        playbackState is RadioPlaybackState.Error -> StatusWarnInk
+        else -> colors.inkPrimary
     }
     val icon = when (playbackState) {
         is RadioPlaybackState.Playing -> Icons.Rounded.GraphicEq
@@ -372,7 +363,7 @@ private fun RadioStatusCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         color = bgColor,
-        border = BorderStroke(1.5.dp, borderColor)
+        border = BorderStroke(colors.borderWidth, borderColor)
     ) {
         Row(
             modifier = Modifier
@@ -407,6 +398,7 @@ private fun StationsGrid(
     onStationClick: (RadioStation) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = JuntosTheme.colors
     if (stations.isEmpty()) {
         Box(
             modifier = modifier.fillMaxWidth(),
@@ -416,7 +408,7 @@ private fun StationsGrid(
                 text = "No hay emisoras activas.\nUn familiar puede añadirlas o activarlas en Administración.",
                 fontSize = 19.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = InkSecondary,
+                color = colors.inkSecondary,
                 textAlign = TextAlign.Center
             )
         }
@@ -437,9 +429,17 @@ private fun StationsGrid(
                     playbackState.station.id == station.id
             val isSelected = station.id == selectedStationId
 
-            val cardBg = if (isPlayingThis || isBufferingThis || isSelected) TileRadioBg else CardSurface
-            val cardBorder = if (isPlayingThis || isBufferingThis || isSelected) TileRadioBorder else CardBorder
-            val titleInk = if (isPlayingThis || isBufferingThis || isSelected) TileRadioInk else InkPrimary
+            val cardBg = if (isPlayingThis || isBufferingThis || isSelected) TileRadioBg else colors.surface
+            val cardBorder = when {
+                colors.isHighContrast -> colors.cardBorder
+                isPlayingThis || isBufferingThis || isSelected -> TileRadioBorder
+                else -> colors.cardBorder
+            }
+            val titleInk = when {
+                colors.isHighContrast -> colors.inkPrimary
+                isPlayingThis || isBufferingThis || isSelected -> TileRadioInk
+                else -> colors.inkPrimary
+            }
 
             Surface(
                 modifier = Modifier
@@ -449,7 +449,7 @@ private fun StationsGrid(
                 shape = RoundedCornerShape(20.dp),
                 color = cardBg,
                 border = BorderStroke(
-                    width = if (isPlayingThis || isSelected) 2.5.dp else 1.5.dp,
+                    width = if (isPlayingThis || isSelected) colors.tileBorderWidth else colors.borderWidth,
                     color = cardBorder
                 ),
                 shadowElevation = 2.dp
@@ -481,7 +481,7 @@ private fun StationsGrid(
                                 text = station.subtitle,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = InkSecondary,
+                                color = colors.inkSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -492,13 +492,13 @@ private fun StationsGrid(
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = TileRadioInk
+                            color = titleInk
                         ) {
                             Text(
                                 text = if (isPlayingThis) "SONANDO" else "CONECTANDO",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = CardSurface,
+                                color = colors.surface,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
@@ -519,6 +519,7 @@ private fun RadioControlsPanel(
     onVolumeDown: () -> Unit,
     onVolumeUp: () -> Unit
 ) {
+    val colors = JuntosTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(
             onClick = onPlayStopClick,
@@ -529,11 +530,19 @@ private fun RadioControlsPanel(
             shape = RoundedCornerShape(20.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (isPlayingOrBuffering) TileCameraBg else TileCallBg,
-                contentColor = if (isPlayingOrBuffering) TileCameraInk else TileCallInk
+                contentColor = when {
+                    colors.isHighContrast -> colors.inkPrimary
+                    isPlayingOrBuffering -> TileCameraInk
+                    else -> TileCallInk
+                }
             ),
             border = BorderStroke(
-                width = 2.5.dp,
-                color = if (isPlayingOrBuffering) TileCameraBorder else TileCallBorder
+                width = colors.tileBorderWidth,
+                color = when {
+                    colors.isHighContrast -> colors.cardBorder
+                    isPlayingOrBuffering -> TileCameraBorder
+                    else -> TileCallBorder
+                }
             )
         ) {
             Icon(
@@ -561,26 +570,26 @@ private fun RadioControlsPanel(
                     .height(58.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = CardSurface,
-                    contentColor = InkPrimary
+                    containerColor = colors.surface,
+                    contentColor = colors.inkPrimary
                 ),
-                border = BorderStroke(2.dp, CardBorder)
+                border = BorderStroke(colors.borderWidth, colors.cardBorder)
             ) {
                 Icon(imageVector = Icons.Rounded.VolumeDown, contentDescription = null)
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("BAJAR -", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                Text("BAJAR -", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
             }
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = CardSurface,
-                border = BorderStroke(1.5.dp, CardBorder)
+                color = colors.surface,
+                border = BorderStroke(colors.borderWidth, colors.cardBorder)
             ) {
                 Text(
                     text = "$volumePercent%",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = InkPrimary,
+                    color = colors.inkPrimary,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
                 )
             }
@@ -592,14 +601,14 @@ private fun RadioControlsPanel(
                     .height(58.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = CardSurface,
-                    contentColor = InkPrimary
+                    containerColor = colors.surface,
+                    contentColor = colors.inkPrimary
                 ),
-                border = BorderStroke(2.dp, CardBorder)
+                border = BorderStroke(colors.borderWidth, colors.cardBorder)
             ) {
                 Icon(imageVector = Icons.Rounded.VolumeUp, contentDescription = null)
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("SUBIR +", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                Text("SUBIR +", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
     }

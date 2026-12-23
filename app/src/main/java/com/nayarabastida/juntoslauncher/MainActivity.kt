@@ -7,12 +7,17 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nayarabastida.juntoslauncher.ui.AdminScreen
 import com.nayarabastida.juntoslauncher.ui.AskScreen
 import com.nayarabastida.juntoslauncher.ui.CallsScreen
@@ -34,16 +39,50 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            JuntosLauncherTheme {
-                JuntosLauncherApp(homeKeySignal = homeKeySignal)
+            val context = LocalContext.current
+            var textScaleOption by remember {
+                mutableStateOf(LauncherPreferences.getTextScaleOption(context))
+            }
+            var highContrastEnabled by remember {
+                mutableStateOf(LauncherPreferences.isHighContrastEnabled(context))
+            }
+
+            // Si los ajustes cambian o se reanuda la app, mantenemos el tema sincronizado
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        textScaleOption = LauncherPreferences.getTextScaleOption(context)
+                        highContrastEnabled = LauncherPreferences.isHighContrastEnabled(context)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                }
+            }
+
+            JuntosLauncherTheme(
+                textScaleOption = textScaleOption,
+                highContrast = highContrastEnabled
+            ) {
+                JuntosLauncherApp(
+                    homeKeySignal = homeKeySignal,
+                    textScaleOption = textScaleOption,
+                    highContrastEnabled = highContrastEnabled,
+                    onTextScaleChange = { updatedScale ->
+                        textScaleOption = updatedScale
+                        LauncherPreferences.setTextScaleOption(context, updatedScale)
+                    },
+                    onHighContrastChange = { updatedContrast ->
+                        highContrastEnabled = updatedContrast
+                        LauncherPreferences.setHighContrastEnabled(context, updatedContrast)
+                    }
+                )
             }
         }
     }
 
-    /**
-     * Al pulsar el botón Inicio del sistema (launchMode="singleTask"),
-     * devolvemos siempre al usuario a la pantalla principal HomeScreen.
-     */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -54,7 +93,13 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun JuntosLauncherApp(homeKeySignal: Int) {
+fun JuntosLauncherApp(
+    homeKeySignal: Int,
+    textScaleOption: TextScaleOption = TextScaleOption.NORMAL,
+    highContrastEnabled: Boolean = false,
+    onTextScaleChange: (TextScaleOption) -> Unit = {},
+    onHighContrastChange: (Boolean) -> Unit = {}
+) {
     var currentDestination by remember { mutableStateOf<LauncherDestination>(LauncherDestination.Home) }
     var showPinDialog by remember { mutableStateOf(false) }
 
@@ -65,12 +110,6 @@ fun JuntosLauncherApp(homeKeySignal: Int) {
         }
     }
 
-    /**
-     * Control reforzado del botón Atrás:
-     * - Si está abierto el diálogo de PIN, lo cierra.
-     * - Si estamos en cualquier sección o en Administración, vuelve limpiamente a HomeScreen.
-     * - En HomeScreen consume el evento para evitar salidas accidentales del lanzador.
-     */
     BackHandler(enabled = true) {
         when {
             showPinDialog -> showPinDialog = false
@@ -78,7 +117,7 @@ fun JuntosLauncherApp(homeKeySignal: Int) {
                 currentDestination = LauncherDestination.Home
             }
             else -> {
-                // En la pantalla principal no permitimos salir del lanzador con Atrás.
+                // En Home consumimos Atrás para evitar salidas accidentales del lanzador.
             }
         }
     }
@@ -142,6 +181,10 @@ fun JuntosLauncherApp(homeKeySignal: Int) {
 
         is LauncherDestination.Admin -> {
             AdminScreen(
+                textScaleOption = textScaleOption,
+                highContrastEnabled = highContrastEnabled,
+                onTextScaleChange = onTextScaleChange,
+                onHighContrastChange = onHighContrastChange,
                 onBackHome = {
                     currentDestination = LauncherDestination.Home
                 }

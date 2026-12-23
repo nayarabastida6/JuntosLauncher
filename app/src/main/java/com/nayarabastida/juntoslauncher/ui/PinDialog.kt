@@ -1,5 +1,6 @@
 package com.nayarabastida.juntoslauncher.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,15 +43,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.nayarabastida.juntoslauncher.LauncherPreferences
-import com.nayarabastida.juntoslauncher.ui.theme.CardSurface
 import com.nayarabastida.juntoslauncher.ui.theme.DangerRed
-import com.nayarabastida.juntoslauncher.ui.theme.InkPrimary
-import com.nayarabastida.juntoslauncher.ui.theme.InkSecondary
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
+import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
 
 /**
  * Diálogo protegido por PIN numérico para entrar a las opciones de administración.
- * El PIN por defecto es "1234" y se valida contra SharedPreferences.
+ * Valida contra el hash SHA-256 + salt guardado en SharedPreferences.
  */
 @Composable
 fun PinDialog(
@@ -57,6 +57,13 @@ fun PinDialog(
     onPinCorrect: () -> Unit
 ) {
     val context = LocalContext.current
+    val isInspectionMode = LocalInspectionMode.current
+    val colors = JuntosTheme.colors
+
+    val isUsingDefaultPin = remember {
+        if (isInspectionMode) true else LauncherPreferences.isUsingDefaultPin(context)
+    }
+
     var pinInput by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showPinDigits by remember { mutableStateOf(false) }
@@ -78,7 +85,8 @@ fun PinDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = CardSurface,
+            color = colors.surface,
+            border = BorderStroke(colors.borderWidth, colors.cardBorder),
             tonalElevation = 6.dp
         ) {
             Column(
@@ -90,7 +98,7 @@ fun PinDialog(
                 Icon(
                     imageVector = Icons.Rounded.Lock,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = colors.accentPrimary
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -99,15 +107,19 @@ fun PinDialog(
                     text = "Acceso de administración",
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    color = InkPrimary
+                    color = colors.inkPrimary
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Introduce el PIN numérico (por defecto: 1234).",
+                    text = if (isUsingDefaultPin) {
+                        "Introduce el PIN numérico (por defecto: 1234)."
+                    } else {
+                        "Introduce el PIN numérico de administración."
+                    },
                     fontSize = 15.sp,
-                    color = InkSecondary
+                    color = colors.inkSecondary
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -115,7 +127,6 @@ fun PinDialog(
                 OutlinedTextField(
                     value = pinInput,
                     onValueChange = { updated ->
-                        // Solo aceptamos dígitos numéricos hasta 8 caracteres
                         if (updated.length <= 8 && updated.all { it.isDigit() }) {
                             pinInput = updated
                             errorMessage = null
@@ -173,9 +184,15 @@ fun PinDialog(
                         modifier = Modifier
                             .weight(1f)
                             .height(52.dp),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
-                        Text("Cancelar", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Cancelar",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.inkPrimary
+                        )
                     }
 
                     Button(

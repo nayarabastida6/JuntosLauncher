@@ -33,10 +33,12 @@ import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,23 +59,23 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.nayarabastida.juntoslauncher.ui.theme.CardBorder
-import com.nayarabastida.juntoslauncher.ui.theme.CardSurface
-import com.nayarabastida.juntoslauncher.ui.theme.InkPrimary
-import com.nayarabastida.juntoslauncher.ui.theme.InkSecondary
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.nayarabastida.juntoslauncher.LauncherPreferences
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
+import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
+import com.nayarabastida.juntoslauncher.ui.theme.StatusWarnBg
+import com.nayarabastida.juntoslauncher.ui.theme.StatusWarnInk
 import com.nayarabastida.juntoslauncher.ui.theme.TileCameraBg
 import com.nayarabastida.juntoslauncher.ui.theme.TileCameraBorder
 import com.nayarabastida.juntoslauncher.ui.theme.TileCameraInk
 import com.nayarabastida.juntoslauncher.ui.theme.TilePhotosBg
 import com.nayarabastida.juntoslauncher.ui.theme.TilePhotosBorder
 import com.nayarabastida.juntoslauncher.ui.theme.TilePhotosInk
-import com.nayarabastida.juntoslauncher.ui.theme.WarmBackground
 
 /**
- * Pantalla CÁMARA sencilla con 2 botones gigantes:
- * 1. "ABRIR CÁMARA" (intent del sistema MediaStore.ACTION_IMAGE_CAPTURE)
- * 2. "LINTERNA ON/OFF" (CameraManager.setTorchMode con aviso amigable si no hay flash)
+ * Pantalla CÁMARA sencilla con 2 botones gigantes y respaldo amigable si falta permiso de cámara.
  */
 @Composable
 fun CameraScreen(
@@ -81,6 +83,7 @@ fun CameraScreen(
 ) {
     val context = LocalContext.current
     val isInspectionMode = LocalInspectionMode.current
+    val colors = JuntosTheme.colors
 
     val cameraManager = remember(context) {
         if (isInspectionMode) null
@@ -91,8 +94,29 @@ fun CameraScreen(
     }
 
     var isTorchOn by remember { mutableStateOf(false) }
+    var cameraPermissionDenied by remember { mutableStateOf(false) }
 
-    // Sincronizamos el estado real de la linterna del hardware mediante TorchCallback
+    if (!isInspectionMode) {
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.CAMERA
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        cameraPermissionDenied = false
+                    }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+    }
+
     if (!isInspectionMode && cameraManager != null && torchCameraId != null) {
         DisposableEffect(cameraManager, torchCameraId) {
             val callback = object : CameraManager.TorchCallback() {
@@ -120,6 +144,7 @@ fun CameraScreen(
                 Toast.LENGTH_LONG
             ).show()
         } catch (_: SecurityException) {
+            cameraPermissionDenied = true
             Toast.makeText(
                 context,
                 "Necesitas conceder el permiso de cámara para hacer fotos.",
@@ -134,13 +159,14 @@ fun CameraScreen(
         }
     }
 
-    // Como AndroidManifest declara CAMERA, pedimos permiso en tiempo de ejecución antes de abrir la cámara
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
+            cameraPermissionDenied = false
             launchSystemCamera()
         } else {
+            cameraPermissionDenied = true
             Toast.makeText(
                 context,
                 "Sin permiso de cámara no se puede abrir para hacer fotos.",
@@ -156,6 +182,7 @@ fun CameraScreen(
         ) == PackageManager.PERMISSION_GRANTED
 
         if (hasPermission) {
+            cameraPermissionDenied = false
             launchSystemCamera()
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -188,7 +215,7 @@ fun CameraScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = WarmBackground
+        color = colors.background
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -215,16 +242,49 @@ fun CameraScreen(
                         text = "CÁMARA Y LINTERNA",
                         fontSize = if (isTablet) 32.sp else 25.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = InkPrimary,
+                        color = colors.inkPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Elige si quieres hacer una foto o encender la luz.",
                         fontSize = 18.sp,
-                        color = InkSecondary,
+                        color = colors.inkSecondary,
                         textAlign = TextAlign.Center
                     )
+
+                    if (cameraPermissionDenied) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = StatusWarnBg,
+                            border = BorderStroke(1.5.dp, StatusWarnInk.copy(alpha = 0.4f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Permiso de cámara denegado. Puedes activarlo en Ajustes.",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = StatusWarnInk,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                OutlinedButton(
+                                    onClick = { LauncherPreferences.openAppDetailsSettings(context) }
+                                ) {
+                                    Icon(imageVector = Icons.Rounded.Settings, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Permisos", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (isLandscape) {
@@ -241,8 +301,8 @@ fun CameraScreen(
                             subtitle = "Hacer una foto",
                             icon = Icons.Rounded.PhotoCamera,
                             backgroundColor = TileCameraBg,
-                            borderColor = TileCameraBorder,
-                            contentColor = TileCameraInk,
+                            borderColor = if (colors.isHighContrast) colors.cardBorder else TileCameraBorder,
+                            contentColor = if (colors.isHighContrast) colors.inkPrimary else TileCameraInk,
                             isTablet = isTablet,
                             onClick = { onOpenCameraClick() },
                             modifier = Modifier
@@ -254,9 +314,19 @@ fun CameraScreen(
                             title = if (isTorchOn) "LINTERNA ENCENDIDA" else "LINTERNA APAGADA",
                             subtitle = if (isTorchOn) "Toca para apagar" else "Toca para encender",
                             icon = if (isTorchOn) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
-                            backgroundColor = if (isTorchOn) TilePhotosBg else CardSurface,
-                            borderColor = if (isTorchOn) TilePhotosBorder else CardBorder,
-                            contentColor = if (isTorchOn) TilePhotosInk else InkPrimary,
+                            backgroundColor = if (isTorchOn) TilePhotosBg else colors.surface,
+                            borderColor = when {
+                                colors.isHighContrast -> colors.cardBorder
+                                isTorchOn -> TilePhotosBorder
+                                else -> colors.cardBorder
+                            },
+                            contentColor = if (colors.isHighContrast) {
+                                colors.inkPrimary
+                            } else if (isTorchOn) {
+                                TilePhotosInk
+                            } else {
+                                colors.inkPrimary
+                            },
                             isTablet = isTablet,
                             onClick = { onToggleTorchClick() },
                             modifier = Modifier
@@ -278,8 +348,8 @@ fun CameraScreen(
                             subtitle = "Hacer una foto",
                             icon = Icons.Rounded.PhotoCamera,
                             backgroundColor = TileCameraBg,
-                            borderColor = TileCameraBorder,
-                            contentColor = TileCameraInk,
+                            borderColor = if (colors.isHighContrast) colors.cardBorder else TileCameraBorder,
+                            contentColor = if (colors.isHighContrast) colors.inkPrimary else TileCameraInk,
                             isTablet = isTablet,
                             onClick = { onOpenCameraClick() },
                             modifier = Modifier
@@ -291,9 +361,19 @@ fun CameraScreen(
                             title = if (isTorchOn) "LINTERNA ENCENDIDA" else "LINTERNA APAGADA",
                             subtitle = if (isTorchOn) "Toca para apagar" else "Toca para encender",
                             icon = if (isTorchOn) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
-                            backgroundColor = if (isTorchOn) TilePhotosBg else CardSurface,
-                            borderColor = if (isTorchOn) TilePhotosBorder else CardBorder,
-                            contentColor = if (isTorchOn) TilePhotosInk else InkPrimary,
+                            backgroundColor = if (isTorchOn) TilePhotosBg else colors.surface,
+                            borderColor = when {
+                                colors.isHighContrast -> colors.cardBorder
+                                isTorchOn -> TilePhotosBorder
+                                else -> colors.cardBorder
+                            },
+                            contentColor = if (colors.isHighContrast) {
+                                colors.inkPrimary
+                            } else if (isTorchOn) {
+                                TilePhotosInk
+                            } else {
+                                colors.inkPrimary
+                            },
                             isTablet = isTablet,
                             onClick = { onToggleTorchClick() },
                             modifier = Modifier
@@ -343,6 +423,7 @@ private fun CameraActionBigTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = JuntosTheme.colors
     Button(
         onClick = onClick,
         modifier = modifier,
@@ -351,7 +432,7 @@ private fun CameraActionBigTile(
             containerColor = backgroundColor,
             contentColor = contentColor
         ),
-        border = BorderStroke(2.5.dp, borderColor)
+        border = BorderStroke(colors.tileBorderWidth, borderColor)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -381,9 +462,6 @@ private fun CameraActionBigTile(
     }
 }
 
-/**
- * Busca el ID de la cámara trasera que disponga de flash LED.
- */
 private fun findFlashCameraId(cameraManager: CameraManager?): String? {
     if (cameraManager == null) return null
     return try {

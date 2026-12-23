@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,29 +55,21 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nayarabastida.juntoslauncher.InstalledAppInfo
 import com.nayarabastida.juntoslauncher.LauncherPreferences
-import com.nayarabastida.juntoslauncher.ui.theme.CardBorder
-import com.nayarabastida.juntoslauncher.ui.theme.CardSurface
-import com.nayarabastida.juntoslauncher.ui.theme.InkPrimary
-import com.nayarabastida.juntoslauncher.ui.theme.InkSecondary
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
+import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
 import com.nayarabastida.juntoslauncher.ui.theme.TileMoreBg
 import com.nayarabastida.juntoslauncher.ui.theme.TileMoreBorder
 import com.nayarabastida.juntoslauncher.ui.theme.TileMoreInk
-import com.nayarabastida.juntoslauncher.ui.theme.WarmBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Pantalla MÁS COSAS:
- * Muestra únicamente las aplicaciones y juegos aprobados por el administrador en AdminScreen,
- * con su icono real y nombre en tamaño grande.
- */
 @Composable
 fun MoreAppsScreen(
     onBackHome: () -> Unit
 ) {
     val context = LocalContext.current
     val isInspectionMode = LocalInspectionMode.current
+    val colors = JuntosTheme.colors
 
     var approvedApps by remember {
         mutableStateOf(
@@ -91,7 +84,7 @@ fun MoreAppsScreen(
         )
     }
     var isLoading by remember { mutableStateOf(!isInspectionMode) }
-    var refreshSignal by remember { mutableStateOf(0) }
+    var refreshSignal by remember { mutableIntStateOf(0) }
 
     if (!isInspectionMode) {
         LaunchedEffect(refreshSignal) {
@@ -102,7 +95,6 @@ fun MoreAppsScreen(
             isLoading = false
         }
 
-        // Si se instaló o desinstaló alguna app fuera, refrescamos la lista al volver
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
@@ -119,7 +111,7 @@ fun MoreAppsScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = WarmBackground
+        color = colors.background
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -144,13 +136,13 @@ fun MoreAppsScreen(
                     text = "MÁS COSAS",
                     fontSize = if (isTablet) 30.sp else 24.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = InkPrimary
+                    color = colors.inkPrimary
                 )
 
                 Text(
                     text = "Aplicaciones y juegos elegidos para ti.",
                     fontSize = 17.sp,
-                    color = InkSecondary
+                    color = colors.inkSecondary
                 )
 
                 when {
@@ -165,7 +157,7 @@ fun MoreAppsScreen(
                                 text = "Cargando aplicaciones…",
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = InkSecondary
+                                color = colors.inkSecondary
                             )
                         }
                     }
@@ -182,8 +174,8 @@ fun MoreAppsScreen(
                                     .widthIn(max = 560.dp)
                                     .fillMaxWidth(),
                                 shape = RoundedCornerShape(26.dp),
-                                color = CardSurface,
-                                border = BorderStroke(2.dp, CardBorder)
+                                color = colors.surface,
+                                border = BorderStroke(colors.borderWidth, colors.cardBorder)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(28.dp),
@@ -192,12 +184,15 @@ fun MoreAppsScreen(
                                     Surface(
                                         shape = RoundedCornerShape(20.dp),
                                         color = TileMoreBg,
-                                        border = BorderStroke(1.5.dp, TileMoreBorder)
+                                        border = BorderStroke(
+                                            width = colors.borderWidth,
+                                            color = if (colors.isHighContrast) colors.cardBorder else TileMoreBorder
+                                        )
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Apps,
                                             contentDescription = null,
-                                            tint = TileMoreInk,
+                                            tint = if (colors.isHighContrast) colors.inkPrimary else TileMoreInk,
                                             modifier = Modifier
                                                 .padding(16.dp)
                                                 .size(52.dp)
@@ -208,14 +203,14 @@ fun MoreAppsScreen(
                                         text = "No hay juegos ni aplicaciones añadidas todavía",
                                         fontSize = 22.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = InkPrimary,
+                                        color = colors.inkPrimary,
                                         textAlign = TextAlign.Center
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Text(
                                         text = "Un familiar puede elegir qué aplicaciones aparecen aquí desde Administración.",
                                         fontSize = 17.sp,
-                                        color = InkSecondary,
+                                        color = colors.inkSecondary,
                                         textAlign = TextAlign.Center
                                     )
                                 }
@@ -279,6 +274,7 @@ private fun ApprovedAppTile(
     isTablet: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = JuntosTheme.colors
     val iconSize = if (isTablet) 76.dp else 64.dp
 
     Surface(
@@ -287,8 +283,8 @@ private fun ApprovedAppTile(
             .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(24.dp),
-        color = CardSurface,
-        border = BorderStroke(2.dp, CardBorder),
+        color = colors.surface,
+        border = BorderStroke(colors.borderWidth, colors.cardBorder),
         shadowElevation = 2.dp
     ) {
         Column(
@@ -311,12 +307,15 @@ private fun ApprovedAppTile(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = TileMoreBg,
-                    border = BorderStroke(1.5.dp, TileMoreBorder)
+                    border = BorderStroke(
+                        width = colors.borderWidth,
+                        color = if (colors.isHighContrast) colors.cardBorder else TileMoreBorder
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Apps,
                         contentDescription = null,
-                        tint = TileMoreInk,
+                        tint = if (colors.isHighContrast) colors.inkPrimary else TileMoreInk,
                         modifier = Modifier
                             .padding(14.dp)
                             .size(iconSize - 28.dp)
@@ -330,7 +329,7 @@ private fun ApprovedAppTile(
                 text = app.label,
                 fontSize = if (isTablet) 20.sp else 18.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = InkPrimary,
+                color = colors.inkPrimary,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

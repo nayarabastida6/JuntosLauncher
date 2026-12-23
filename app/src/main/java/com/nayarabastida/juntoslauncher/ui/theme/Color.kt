@@ -2,7 +2,7 @@ package com.nayarabastida.juntoslauncher.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Paleta de alto contraste, cálida y sin deslumbramientos para personas mayores
+// Paleta estándar de alto contraste, cálida y sin deslumbramientos para personas mayores
 val WarmBackground = Color(0xFFF5F4EF)
 val CardSurface = Color(0xFFFFFFFF)
 val CardBorder = Color(0xFFD4DAE4)
@@ -12,6 +12,14 @@ val InkSecondary = Color(0xFF3E4C63)
 
 val AccentBlue = Color(0xFF1D4ED8)
 val AccentBlueContainer = Color(0xFFE3ECFC)
+
+// Colores reforzados para el Modo Alto Contraste (Fase 4)
+val HcBackground = Color(0xFFFFFFFF)
+val HcSurface = Color(0xFFFFFFFF)
+val HcBorder = Color(0xFF111827)
+val HcInkPrimary = Color(0xFF000000)
+val HcInkSecondary = Color(0xFF111827)
+val HcAccentBlue = Color(0xFF0B3B9E)
 
 val BatteryGoodBg = Color(0xFFE2F4E9)
 val BatteryGoodInk = Color(0xFF13522E)
@@ -28,7 +36,7 @@ val StatusWarnInk = Color(0xFF78350F)
 
 val DangerRed = Color(0xFFB91C1C)
 
-// Colores diferenciados y de alto contraste para los 6 botones principales
+// Colores diferenciados para los 6 botones principales
 val TileCallBg = Color(0xFFE3F4E8)
 val TileCallBorder = Color(0xFF2E7D4F)
 val TileCallInk = Color(0xFF104225)
@@ -53,12 +61,12 @@ val TileMoreBg = Color(0xFFE3F2F3)
 val TileMoreBorder = Color(0xFF1D6F75)
 val TileMoreInk = Color(0xFF0E3E42)
 
-// Colores suaves para avatares de contactos favoritos cuando no haya foto local todavía
-val AvatarAnaBg = Color(0xFFDCEAFE)
-val AvatarAnaInk = Color(0xFF173F7A)
+// Colores suaves para avatares de los contactos favoritos iniciales
+val AvatarAnaBg = Color(0xFFFCE4EC)
+val AvatarAnaInk = Color(0xFF7D1B44)
 
-val AvatarMirellaBg = Color(0xFFFCE4EC)
-val AvatarMirellaInk = Color(0xFF7D1B44)
+val AvatarMirellaBg = Color(0xFFDCEAFE)
+val AvatarMirellaInk = Color(0xFF173F7A)
 
 val AvatarEnfermeroBg = Color(0xFFE2F4E8)
 val AvatarEnfermeroInk = Color(0xFF174F2E)

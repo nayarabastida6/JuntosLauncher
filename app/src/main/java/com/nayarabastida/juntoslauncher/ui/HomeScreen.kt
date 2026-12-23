@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -73,18 +75,15 @@ import com.nayarabastida.juntoslauncher.FavoriteContact
 import com.nayarabastida.juntoslauncher.LauncherPreferences
 import com.nayarabastida.juntoslauncher.LauncherSampleData
 import com.nayarabastida.juntoslauncher.LauncherSection
+import com.nayarabastida.juntoslauncher.TextScaleOption
 import com.nayarabastida.juntoslauncher.ui.theme.BatteryGoodBg
 import com.nayarabastida.juntoslauncher.ui.theme.BatteryGoodInk
 import com.nayarabastida.juntoslauncher.ui.theme.BatteryLowBg
 import com.nayarabastida.juntoslauncher.ui.theme.BatteryLowInk
-import com.nayarabastida.juntoslauncher.ui.theme.CardBorder
-import com.nayarabastida.juntoslauncher.ui.theme.CardSurface
-import com.nayarabastida.juntoslauncher.ui.theme.InkPrimary
-import com.nayarabastida.juntoslauncher.ui.theme.InkSecondary
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
+import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
 import com.nayarabastida.juntoslauncher.ui.theme.PeriodBg
 import com.nayarabastida.juntoslauncher.ui.theme.PeriodInk
-import com.nayarabastida.juntoslauncher.ui.theme.WarmBackground
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -110,10 +109,10 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val isInspectionMode = LocalInspectionMode.current
+    val colors = JuntosTheme.colors
     val clockState by rememberLiveClockState()
     val batteryState by rememberLiveBatteryState()
 
-    // Cargamos dinámicamente hasta los 3 primeros contactos marcados como favoritos en SharedPreferences
     var favoriteContacts by remember {
         mutableStateOf(
             if (isInspectionMode) LauncherSampleData.favoriteContacts
@@ -121,7 +120,6 @@ fun HomeScreen(
         )
     }
 
-    // Actualizamos los favoritos también al reanudar la actividad
     if (!isInspectionMode) {
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner) {
@@ -141,12 +139,8 @@ fun HomeScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = WarmBackground
+        color = colors.background
     ) {
-        /**
-         * Diseño 100 % adaptativo mediante BoxWithConstraints:
-         * se adapta automáticamente a móvil o tablet y a orientación vertical u horizontal.
-         */
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -264,7 +258,6 @@ fun HomeScreen(
         }
     }
 
-    // Diálogo modal para elegir Llamada normal o Videollamada WhatsApp
     selectedContact?.let { contact ->
         ContactActionDialog(
             contact = contact,
@@ -283,6 +276,7 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeaderCard(
     clockState: ClockUiState,
@@ -294,25 +288,28 @@ private fun HeaderCard(
     modifier: Modifier = Modifier
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val colors = JuntosTheme.colors
+    val textScale = JuntosTheme.textScale
 
     val clockFontSize: TextUnit = when {
-        isTablet && isCompactHeight -> 52.sp
-        isTablet -> 64.sp
-        isCompactHeight -> 34.sp
-        else -> 48.sp
+        isTablet && isCompactHeight -> 50.sp
+        isTablet -> 62.sp
+        isCompactHeight -> 30.sp
+        textScale == TextScaleOption.EXTRA_LARGE -> 42.sp
+        else -> 46.sp
     }
     val dateFontSize: TextUnit = when {
-        isTablet -> 22.sp
-        isCompactHeight -> 14.sp
-        else -> 19.sp
+        isTablet -> 21.sp
+        isCompactHeight -> 13.sp
+        else -> 18.sp
     }
     val badgeFontSize: TextUnit = when {
-        isTablet -> 16.sp
-        isCompactHeight -> 11.sp
-        else -> 14.sp
+        isTablet -> 15.sp
+        isCompactHeight -> 10.sp
+        else -> 13.sp
     }
     val cardPadding = when {
-        isTablet -> 20.dp
+        isTablet -> 18.dp
         isCompactHeight -> 10.dp
         else -> 14.dp
     }
@@ -320,8 +317,8 @@ private fun HeaderCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        color = CardSurface,
-        border = BorderStroke(1.5.dp, CardBorder),
+        color = colors.surface,
+        border = BorderStroke(colors.borderWidth, colors.cardBorder),
         shadowElevation = 2.dp
     ) {
         val boxModifier = if (fillHeight) {
@@ -340,7 +337,7 @@ private fun HeaderCard(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .size(40.dp)
-                    .alpha(0.35f)
+                    .alpha(if (colors.isHighContrast) 0.7f else 0.35f)
                     .semantics {
                         contentDescription = "Ajustes de administración protegidos por PIN"
                     }
@@ -348,7 +345,7 @@ private fun HeaderCard(
                 Icon(
                     imageVector = Icons.Rounded.Lock,
                     contentDescription = null,
-                    tint = InkSecondary,
+                    tint = colors.inkSecondary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -363,7 +360,7 @@ private fun HeaderCard(
                     text = clockState.timeText,
                     fontSize = clockFontSize,
                     fontWeight = FontWeight.ExtraBold,
-                    color = InkPrimary,
+                    color = colors.inkPrimary,
                     lineHeight = clockFontSize,
                     maxLines = 1,
                     modifier = Modifier.pointerInput(Unit) {
@@ -386,37 +383,44 @@ private fun HeaderCard(
                     text = clockState.dateText,
                     fontSize = dateFontSize,
                     fontWeight = FontWeight.SemiBold,
-                    color = InkSecondary,
-                    maxLines = 1,
+                    color = colors.inkSecondary,
+                    maxLines = if (isCompactHeight) 1 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 10.dp))
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 8.dp))
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = PeriodBg
+                        color = PeriodBg,
+                        border = if (colors.isHighContrast) {
+                            BorderStroke(1.5.dp, colors.cardBorder)
+                        } else null
                     ) {
                         Text(
                             text = clockState.dayPeriodText,
                             fontSize = badgeFontSize,
                             fontWeight = FontWeight.Bold,
-                            color = PeriodInk,
+                            color = if (colors.isHighContrast) colors.inkPrimary else PeriodInk,
                             maxLines = 1,
                             modifier = Modifier.padding(
                                 horizontal = if (isCompactHeight) 8.dp else 12.dp,
-                                vertical = if (isCompactHeight) 4.dp else 6.dp
+                                vertical = if (isCompactHeight) 3.dp else 5.dp
                             )
                         )
                     }
 
                     val isLowBattery = batteryState.percentage <= 20 && !batteryState.isCharging
                     val batteryBg = if (isLowBattery) BatteryLowBg else BatteryGoodBg
-                    val batteryInk = if (isLowBattery) BatteryLowInk else BatteryGoodInk
+                    val batteryInk = when {
+                        colors.isHighContrast -> colors.inkPrimary
+                        isLowBattery -> BatteryLowInk
+                        else -> BatteryGoodInk
+                    }
                     val batteryIcon = if (batteryState.isCharging) {
                         Icons.Rounded.BatteryChargingFull
                     } else {
@@ -425,20 +429,23 @@ private fun HeaderCard(
 
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = batteryBg
+                        color = batteryBg,
+                        border = if (colors.isHighContrast) {
+                            BorderStroke(1.5.dp, colors.cardBorder)
+                        } else null
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(
                                 horizontal = if (isCompactHeight) 8.dp else 12.dp,
-                                vertical = if (isCompactHeight) 4.dp else 6.dp
+                                vertical = if (isCompactHeight) 3.dp else 5.dp
                             )
                         ) {
                             Icon(
                                 imageVector = batteryIcon,
                                 contentDescription = null,
                                 tint = batteryInk,
-                                modifier = Modifier.size(if (isCompactHeight) 14.dp else 18.dp)
+                                modifier = Modifier.size(if (isCompactHeight) 14.dp else 17.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
@@ -497,26 +504,30 @@ private fun FavoriteContactCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = JuntosTheme.colors
+    val textScale = JuntosTheme.textScale
+
     val avatarSize: Dp = when {
-        isTablet && isCompact -> 52.dp
-        isTablet -> 72.dp
-        isCompact -> 38.dp
-        else -> 52.dp
+        isTablet && isCompact -> 50.dp
+        isTablet -> 70.dp
+        isCompact -> 36.dp
+        else -> 50.dp
     }
     val nameFontSize: TextUnit = when {
-        isTablet -> 21.sp
-        isCompact -> 13.sp
+        isTablet -> 20.sp
+        isCompact -> 12.sp
+        textScale == TextScaleOption.EXTRA_LARGE -> 14.sp
         else -> 16.sp
     }
     val roleFontSize: TextUnit = when {
-        isTablet -> 15.sp
-        isCompact -> 11.sp
-        else -> 13.sp
+        isTablet -> 14.sp
+        isCompact -> 10.sp
+        else -> 12.sp
     }
     val verticalPadding = when {
         isTablet -> 12.dp
         isCompact -> 5.dp
-        else -> 9.dp
+        else -> 8.dp
     }
 
     val cardModifier = if (fillHeight) {
@@ -547,8 +558,8 @@ private fun FavoriteContactCard(
             .clickable(onClick = onClick)
             .semantics { contentDescription = accessibilityLabel },
         shape = RoundedCornerShape(20.dp),
-        color = CardSurface,
-        border = BorderStroke(1.5.dp, CardBorder),
+        color = colors.surface,
+        border = BorderStroke(colors.borderWidth, colors.cardBorder),
         shadowElevation = 2.dp
     ) {
         Column(
@@ -557,6 +568,11 @@ private fun FavoriteContactCard(
             verticalArrangement = Arrangement.Center
         ) {
             Box(contentAlignment = Alignment.BottomEnd) {
+                val avatarBorderColor = if (colors.isHighContrast) {
+                    colors.cardBorder
+                } else {
+                    contact.avatarInk.copy(alpha = 0.25f)
+                }
                 if (contact.photoRes != null) {
                     Image(
                         painter = painterResource(id = contact.photoRes),
@@ -565,7 +581,7 @@ private fun FavoriteContactCard(
                         modifier = Modifier
                             .size(avatarSize)
                             .clip(CircleShape)
-                            .border(2.dp, contact.avatarInk.copy(alpha = 0.25f), CircleShape)
+                            .border(2.dp, avatarBorderColor, CircleShape)
                     )
                 } else {
                     Box(
@@ -573,31 +589,31 @@ private fun FavoriteContactCard(
                             .size(avatarSize)
                             .clip(CircleShape)
                             .background(contact.avatarBg)
-                            .border(2.dp, contact.avatarInk.copy(alpha = 0.25f), CircleShape),
+                            .border(2.dp, avatarBorderColor, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = contact.name.firstOrNull()?.uppercase() ?: "?",
-                            fontSize = (avatarSize.value * 0.44f).sp,
+                            fontSize = (avatarSize.value * 0.42f).sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = contact.avatarInk
+                            color = if (colors.isHighContrast) colors.inkPrimary else contact.avatarInk
                         )
                     }
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(if (isCompact) 17.dp else 21.dp)
+                        .size(if (isCompact) 16.dp else 20.dp)
                         .clip(CircleShape)
                         .background(TileCallBadgeColor)
-                        .border(1.5.dp, CardSurface, CircleShape),
+                        .border(1.5.dp, colors.surface, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Call,
                         contentDescription = null,
-                        tint = CardSurface,
-                        modifier = Modifier.size(if (isCompact) 10.dp else 12.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(if (isCompact) 9.dp else 12.dp)
                     )
                 }
             }
@@ -608,19 +624,18 @@ private fun FavoriteContactCard(
                 text = contact.name,
                 fontSize = nameFontSize,
                 fontWeight = FontWeight.Bold,
-                color = InkPrimary,
+                color = colors.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
 
-            // Mostramos el rol (ej. "Hija" o "Médico") de forma discreta y legible si está definido
             if (contact.relation.isNotBlank()) {
                 Text(
                     text = contact.relation,
                     fontSize = roleFontSize,
                     fontWeight = FontWeight.Medium,
-                    color = InkSecondary,
+                    color = colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
@@ -679,16 +694,23 @@ private fun LargeSectionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = JuntosTheme.colors
+    val textScale = JuntosTheme.textScale
+
     val iconSize: Dp = when {
-        isTablet -> 54.dp
-        isCompact -> 34.dp
-        else -> 42.dp
+        isTablet -> 52.dp
+        isCompact -> 32.dp
+        else -> 40.dp
     }
     val labelSize: TextUnit = when {
-        isTablet -> 23.sp
-        isCompact -> 15.sp
+        isTablet -> 22.sp
+        isCompact -> 14.sp
+        textScale == TextScaleOption.EXTRA_LARGE -> 16.sp
         else -> 18.sp
     }
+
+    val tileBorderColor = if (colors.isHighContrast) colors.cardBorder else section.borderColor
+    val tileContentColor = if (colors.isHighContrast) colors.inkPrimary else section.contentColor
 
     Surface(
         modifier = modifier
@@ -697,7 +719,7 @@ private fun LargeSectionTile(
             .semantics { contentDescription = section.title },
         shape = RoundedCornerShape(24.dp),
         color = section.backgroundColor,
-        border = BorderStroke(2.dp, section.borderColor),
+        border = BorderStroke(colors.tileBorderWidth, tileBorderColor),
         shadowElevation = 2.dp
     ) {
         Column(
@@ -710,17 +732,17 @@ private fun LargeSectionTile(
             Icon(
                 imageVector = section.icon,
                 contentDescription = null,
-                tint = section.contentColor,
+                tint = tileContentColor,
                 modifier = Modifier.size(iconSize)
             )
 
-            Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 10.dp))
+            Spacer(modifier = Modifier.height(if (isCompact) 5.dp else 9.dp))
 
             Text(
                 text = section.title,
                 fontSize = labelSize,
                 fontWeight = FontWeight.ExtraBold,
-                color = section.contentColor,
+                color = tileContentColor,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -816,7 +838,6 @@ private fun rememberLiveBatteryState(): State<BatteryUiState> {
                 try {
                     context.unregisterReceiver(receiver)
                 } catch (_: IllegalArgumentException) {
-                    // Evita fallos si el receptor ya hubiese sido liberado
                 }
             }
         }

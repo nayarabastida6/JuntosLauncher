@@ -59,30 +59,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nayarabastida.juntoslauncher.LauncherSampleData
 import com.nayarabastida.juntoslauncher.LocalPhotoItem
-import com.nayarabastida.juntoslauncher.ui.theme.CardBorder
-import com.nayarabastida.juntoslauncher.ui.theme.CardSurface
-import com.nayarabastida.juntoslauncher.ui.theme.InkPrimary
-import com.nayarabastida.juntoslauncher.ui.theme.InkSecondary
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
+import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
 import com.nayarabastida.juntoslauncher.ui.theme.TilePhotosBg
 import com.nayarabastida.juntoslauncher.ui.theme.TilePhotosBorder
 import com.nayarabastida.juntoslauncher.ui.theme.TilePhotosInk
-import com.nayarabastida.juntoslauncher.ui.theme.WarmBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Pantalla FOTOS sencilla y segura (sin permisos invasivos ni internet):
- * - Permite ver la colección local de ejemplo con botones grandes de ANTERIOR y SIGUIENTE.
- * - Incluye un botón claro para elegir fotos reales de la tablet mediante el selector oficial del sistema
- *   (Photo Picker) y verlas en el mismo visor grande.
- */
 @Composable
 fun PhotosScreen(
     onBackHome: () -> Unit,
     samplePhotos: List<LocalPhotoItem> = LauncherSampleData.sampleLocalPhotos
 ) {
     val context = LocalContext.current
+    val colors = JuntosTheme.colors
 
     var pickedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var currentIndex by remember { mutableIntStateOf(0) }
@@ -92,7 +83,6 @@ fun PhotosScreen(
     val totalCount = if (showingPickedPhotos) pickedUris.size else samplePhotos.size
     val safeIndex = if (totalCount > 0) currentIndex.coerceIn(0, totalCount - 1) else 0
 
-    // Selector moderno del sistema que no requiere permisos de almacenamiento en Android 13–16
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 25)
     ) { uris ->
@@ -102,7 +92,6 @@ fun PhotosScreen(
         }
     }
 
-    // Decodificamos en segundo plano la foto actual de la tablet cuando el usuario ha elegido imágenes
     LaunchedEffect(pickedUris, safeIndex) {
         loadedBitmap = if (showingPickedPhotos) {
             val uri = pickedUris[safeIndex]
@@ -130,7 +119,7 @@ fun PhotosScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = WarmBackground
+        color = colors.background
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -156,7 +145,7 @@ fun PhotosScreen(
                             text = "FOTOS (${safeIndex + 1} de $totalCount)",
                             fontSize = if (isTablet) 28.sp else 22.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = InkPrimary
+                            color = colors.inkPrimary
                         )
                         Text(
                             text = if (showingPickedPhotos) {
@@ -165,7 +154,7 @@ fun PhotosScreen(
                                 "Álbum de recuerdos de ejemplo"
                             },
                             fontSize = 15.sp,
-                            color = InkSecondary
+                            color = colors.inkSecondary
                         )
                     }
 
@@ -176,7 +165,8 @@ fun PhotosScreen(
                                     pickedUris = emptyList()
                                     currentIndex = 0
                                 },
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(colors.borderWidth, colors.cardBorder)
                             ) {
                                 Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -189,9 +179,12 @@ fun PhotosScreen(
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = TilePhotosBg,
-                                contentColor = TilePhotosInk
+                                contentColor = if (colors.isHighContrast) colors.inkPrimary else TilePhotosInk
                             ),
-                            border = BorderStroke(1.5.dp, TilePhotosBorder)
+                            border = BorderStroke(
+                                width = colors.borderWidth,
+                                color = if (colors.isHighContrast) colors.cardBorder else TilePhotosBorder
+                            )
                         ) {
                             Icon(imageVector = Icons.Rounded.PhotoLibrary, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
@@ -204,14 +197,13 @@ fun PhotosScreen(
                     }
                 }
 
-                // Visor central amplio
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
                     shape = RoundedCornerShape(26.dp),
-                    color = CardSurface,
-                    border = BorderStroke(2.dp, CardBorder),
+                    color = colors.surface,
+                    border = BorderStroke(colors.borderWidth, colors.cardBorder),
                     shadowElevation = 2.dp
                 ) {
                     if (showingPickedPhotos) {
@@ -236,7 +228,7 @@ fun PhotosScreen(
                                     text = "Cargando foto…",
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = InkSecondary
+                                    color = colors.inkSecondary
                                 )
                             }
                         }
@@ -250,7 +242,6 @@ fun PhotosScreen(
                     }
                 }
 
-                // Controles grandes ANTERIOR y SIGUIENTE
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -266,10 +257,10 @@ fun PhotosScreen(
                             .height(64.dp),
                         shape = RoundedCornerShape(18.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = CardSurface,
-                            contentColor = InkPrimary
+                            containerColor = colors.surface,
+                            contentColor = colors.inkPrimary
                         ),
-                        border = BorderStroke(2.dp, CardBorder)
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -279,7 +270,7 @@ fun PhotosScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "ANTERIOR",
-                            fontSize = if (isTablet) 20.sp else 17.sp,
+                            fontSize = if (isTablet) 20.sp else 16.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
@@ -295,14 +286,14 @@ fun PhotosScreen(
                             .height(64.dp),
                         shape = RoundedCornerShape(18.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = CardSurface,
-                            contentColor = InkPrimary
+                            containerColor = colors.surface,
+                            contentColor = colors.inkPrimary
                         ),
-                        border = BorderStroke(2.dp, CardBorder)
+                        border = BorderStroke(colors.borderWidth, colors.cardBorder)
                     ) {
                         Text(
                             text = "SIGUIENTE",
-                            fontSize = if (isTablet) 20.sp else 17.sp,
+                            fontSize = if (isTablet) 20.sp else 16.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -314,7 +305,6 @@ fun PhotosScreen(
                     }
                 }
 
-                // Botón grande de volver al inicio
                 Button(
                     onClick = onBackHome,
                     modifier = Modifier
@@ -348,6 +338,7 @@ private fun SamplePhotoCardContent(
     isTablet: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val colors = JuntosTheme.colors
     Column(
         modifier = modifier
             .padding(16.dp)
@@ -371,12 +362,13 @@ private fun SamplePhotoCardContent(
         } else {
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                color = CardSurface.copy(alpha = 0.85f)
+                color = colors.surface.copy(alpha = 0.9f),
+                border = if (colors.isHighContrast) BorderStroke(2.dp, colors.cardBorder) else null
             ) {
                 Icon(
                     imageVector = item.icon,
                     contentDescription = null,
-                    tint = item.accentColor,
+                    tint = if (colors.isHighContrast) colors.inkPrimary else item.accentColor,
                     modifier = Modifier
                         .padding(26.dp)
                         .size(if (isTablet) 96.dp else 74.dp)
@@ -389,7 +381,7 @@ private fun SamplePhotoCardContent(
             text = item.title,
             fontSize = if (isTablet) 30.sp else 25.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = item.accentColor,
+            color = if (colors.isHighContrast) colors.inkPrimary else item.accentColor,
             textAlign = TextAlign.Center
         )
 
@@ -399,7 +391,7 @@ private fun SamplePhotoCardContent(
             text = item.caption,
             fontSize = if (isTablet) 21.sp else 18.sp,
             fontWeight = FontWeight.SemiBold,
-            color = InkPrimary,
+            color = colors.inkPrimary,
             textAlign = TextAlign.Center
         )
 
@@ -409,15 +401,12 @@ private fun SamplePhotoCardContent(
             text = item.dateLabel,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
-            color = InkSecondary,
+            color = colors.inkSecondary,
             textAlign = TextAlign.Center
         )
     }
 }
 
-/**
- * Decodifica una imagen desde su Uri reduciendo su resolución de forma segura para evitar errores de memoria.
- */
 private fun decodeSampledBitmapFromUri(
     context: Context,
     uri: Uri,
