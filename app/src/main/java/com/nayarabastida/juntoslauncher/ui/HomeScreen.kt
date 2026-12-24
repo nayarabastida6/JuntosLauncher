@@ -4,9 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.ContentObserver
 import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.ContactsContract
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +46,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,10 +57,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -84,8 +86,10 @@ import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
 import com.nayarabastida.juntoslauncher.ui.theme.PeriodBg
 import com.nayarabastida.juntoslauncher.ui.theme.PeriodInk
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -113,24 +117,57 @@ fun HomeScreen(
     val clockState by rememberLiveClockState()
     val batteryState by rememberLiveBatteryState()
 
+    var contactsRefreshSignal by remember { mutableIntStateOf(0) }
     var favoriteContacts by remember {
         mutableStateOf(
-            if (isInspectionMode) LauncherSampleData.favoriteContacts
-            else LauncherPreferences.getFavoriteContactsForHome(context)
+            if (isInspectionMode) LauncherSampleData.favoriteContacts else emptyList()
         )
     }
 
     if (!isInspectionMode) {
+        // Cargamos los favoritos en segundo plano (incluye agenda del sistema si READ_CONTACTS está concedido)
+        LaunchedEffect(contactsRefreshSignal) {
+            favoriteContacts = withContext(Dispatchers.IO) {
+                LauncherPreferences.getFavoriteContactsForHome(context)
+            }
+        }
+
         val lifecycleOwner = LocalLifecycleOwner.current
-        DisposableEffect(lifecycleOwner) {
-            val observer = LifecycleEventObserver { _, event ->
+        DisposableEffect(lifecycleOwner, context) {
+            val lifecycleObserver = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
-                    favoriteContacts = LauncherPreferences.getFavoriteContactsForHome(context)
+                    contactsRefreshSignal++
                 }
             }
-            lifecycleOwner.lifecycle.addObserver(observer)
+            lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+
+            // Escuchamos cambios en la agenda nativa de Android para mantener todo sincronizado
+            var contactsObserver: ContentObserver? = null
+            if (LauncherPreferences.hasReadContactsPermission(context)) {
+                contactsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        contactsRefreshSignal++
+                    }
+                }
+                try {
+                    context.contentResolver.registerContentObserver(
+                        ContactsContract.Contacts.CONTENT_URI,
+                        true,
+                        contactsObserver
+                    )
+                } catch (_: SecurityException) {
+                    contactsObserver = null
+                }
+            }
+
             onDispose {
-                lifecycleOwner.lifecycle.removeObserver(observer)
+                lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+                contactsObserver?.let {
+                    try {
+                        context.contentResolver.unregisterContentObserver(it)
+                    } catch (_: Exception) {
+                    }
+                }
             }
         }
     }
@@ -261,14 +298,6 @@ fun HomeScreen(
     selectedContact?.let { contact ->
         ContactActionDialog(
             contact = contact,
-            onNormalCall = {
-                selectedContact = null
-                LauncherPreferences.dialPhoneNumber(context, contact.phoneNumber)
-            },
-            onWhatsAppVideoCall = {
-                selectedContact = null
-                LauncherPreferences.openWhatsAppChat(context, contact.phoneNumber)
-            },
             onDismiss = {
                 selectedContact = null
             }
@@ -530,12 +559,7 @@ private fun FavoriteContactCard(
         else -> 8.dp
     }
 
-    val cardModifier = if (fillHeight) {
-        modifier.fillMaxHeight()
-    } else {
-        modifier
-    }
-
+    val cardModifier = if (fillHeight) modifier.fillMaxHeight() else modifier
     val contentColumnModifier = if (fillHeight) {
         Modifier
             .fillMaxSize()
@@ -568,38 +592,10 @@ private fun FavoriteContactCard(
             verticalArrangement = Arrangement.Center
         ) {
             Box(contentAlignment = Alignment.BottomEnd) {
-                val avatarBorderColor = if (colors.isHighContrast) {
-                    colors.cardBorder
-                } else {
-                    contact.avatarInk.copy(alpha = 0.25f)
-                }
-                if (contact.photoRes != null) {
-                    Image(
-                        painter = painterResource(id = contact.photoRes),
-                        contentDescription = contact.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(avatarSize)
-                            .clip(CircleShape)
-                            .border(2.dp, avatarBorderColor, CircleShape)
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(avatarSize)
-                            .clip(CircleShape)
-                            .background(contact.avatarBg)
-                            .border(2.dp, avatarBorderColor, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = contact.name.firstOrNull()?.uppercase() ?: "?",
-                            fontSize = (avatarSize.value * 0.42f).sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (colors.isHighContrast) colors.inkPrimary else contact.avatarInk
-                        )
-                    }
-                }
+                ContactAvatar(
+                    contact = contact,
+                    size = avatarSize
+                )
 
                 Box(
                     modifier = Modifier

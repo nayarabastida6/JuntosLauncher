@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +14,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -40,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +58,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nayarabastida.juntoslauncher.FavoriteContact
+import com.nayarabastida.juntoslauncher.LauncherDestination
 import com.nayarabastida.juntoslauncher.LauncherPreferences
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosLauncherTheme
 import com.nayarabastida.juntoslauncher.ui.theme.JuntosTheme
@@ -62,6 +67,7 @@ import com.nayarabastida.juntoslauncher.ui.theme.StatusWarnInk
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskBg
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskBorder
 import com.nayarabastida.juntoslauncher.ui.theme.TileAskInk
+import kotlinx.coroutines.delay
 import java.text.Normalizer
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -69,18 +75,21 @@ import java.util.Locale
 
 private data class LocalAskResult(
     val answerText: String,
-    val contactToDial: FavoriteContact? = null
+    val contactToDial: FavoriteContact? = null,
+    val navigateTo: LauncherDestination? = null
 )
 
 /**
- * Pantalla PREGUNTAR (100 % local, sin IA externa ni conexión a internet):
- * - Botón enorme "TOCA Y HABLA" con manejo amigable si falta servicio o permiso de micrófono
- * - Botones rápidos de consulta frecuente
- * - Cuadro "TE RESPONDO" con lectura automática mediante TextToSpeech
+ * Pantalla PREGUNTAR (100 % local, sin IA externa ni internet):
+ * - Botón enorme "TOCA Y HABLA" con RecognizerIntent en español
+ * - Botones rápidos (hora, día, batería, radio, fotos, medicinas si están activas y ayuda)
+ * - Reglas locales por palabras clave que responden por voz (TextToSpeech)
+ *   y abren contactos, radio, fotos o cámara al momento
  */
 @Composable
 fun AskScreen(
-    onBackHome: () -> Unit
+    onBackHome: () -> Unit,
+    onNavigateToSection: (LauncherDestination) -> Unit = {}
 ) {
     val context = LocalContext.current
     val isInspectionMode = LocalInspectionMode.current
@@ -93,11 +102,12 @@ fun AskScreen(
     var lastHeardQuestion by remember { mutableStateOf<String?>(null) }
     var answerText by remember {
         mutableStateOf(
-            "Pulsa el botón azul «TOCA Y HABLA» o elige una de las preguntas rápidas."
+            "Pulsa el botón azul «TOCA Y HABLA» o elige una de las opciones rápidas."
         )
     }
     var showVoiceSettingsHelp by remember { mutableStateOf(false) }
     var contactForActionDialog by remember { mutableStateOf<FavoriteContact?>(null) }
+    var pendingNavigation by remember { mutableStateOf<LauncherDestination?>(null) }
 
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     var ttsReady by remember { mutableStateOf(false) }
@@ -119,6 +129,18 @@ fun AskScreen(
         if (result.contactToDial != null) {
             contactForActionDialog = result.contactToDial
         }
+        if (result.navigateTo != null) {
+            pendingNavigation = result.navigateTo
+        }
+    }
+
+    // Damos un breve margen para que termine de pronunciar "Abriendo la radio/fotos..." antes de cambiar de pantalla
+    LaunchedEffect(pendingNavigation) {
+        val target = pendingNavigation ?: return@LaunchedEffect
+        delay(if (ttsReady) 950L else 150L)
+        pendingNavigation = null
+        ttsEngine?.stop()
+        onNavigateToSection(target)
     }
 
     if (!isInspectionMode) {
@@ -158,12 +180,12 @@ fun AskScreen(
                 }
             }
             Activity.RESULT_CANCELED -> {
-                // El usuario cerró el micrófono sin hablar; no mostramos error
+                // El usuario cerró el micrófono sin hablar
             }
             else -> {
                 showVoiceSettingsHelp = true
                 val audioErrorMsg =
-                    "No se pudo usar el micrófono en este momento. Comprueba los permisos de micrófono o usa los botones rápidos."
+                    "No se pudo usar el micrófono en este momento. Comprueba los permisos o usa los botones rápidos."
                 answerText = audioErrorMsg
                 speakAnswer(audioErrorMsg)
             }
@@ -207,6 +229,9 @@ fun AskScreen(
         buildList {
             add("¿QUÉ HORA ES?" to "¿Qué hora es?")
             add("¿QUÉ DÍA ES?" to "¿Qué día es?")
+            add("¿CUÁNTA BATERÍA QUEDA?" to "¿Cuánta batería queda?")
+            add("PON LA RADIO" to "Pon la radio")
+            add("ABRE FOTOS" to "Abre fotos")
             if (medicinesEnabled) {
                 add("¿TENGO MEDICINAS?" to "¿Tengo medicinas?")
             }
@@ -225,7 +250,7 @@ fun AskScreen(
         ) {
             val isLandscape = maxWidth > maxHeight
             val isTablet = minOf(maxWidth, maxHeight) >= 600.dp
-            val outerPadding = if (isTablet) 24.dp else 16.dp
+            val outerPadding = if (isTablet) 24.dp else 14.dp
 
             if (isLandscape) {
                 Row(
@@ -236,10 +261,10 @@ fun AskScreen(
                 ) {
                     Column(
                         modifier = Modifier
-                            .weight(0.46f)
+                            .weight(0.48f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
                             text = "PREGUNTAR",
@@ -265,6 +290,7 @@ fun AskScreen(
 
                         BackHomeBigButton(
                             onClick = {
+                                pendingNavigation = null
                                 ttsEngine?.stop()
                                 onBackHome()
                             }
@@ -279,7 +305,7 @@ fun AskScreen(
                         onRepeatVoice = { speakAnswer(answerText) },
                         onOpenAppSettings = { LauncherPreferences.openAppDetailsSettings(context) },
                         modifier = Modifier
-                            .weight(0.54f)
+                            .weight(0.52f)
                             .fillMaxHeight()
                     )
                 }
@@ -288,7 +314,7 @@ fun AskScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(outerPadding),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = "PREGUNTAR",
@@ -324,6 +350,7 @@ fun AskScreen(
 
                     BackHomeBigButton(
                         onClick = {
+                            pendingNavigation = null
                             ttsEngine?.stop()
                             onBackHome()
                         }
@@ -336,14 +363,6 @@ fun AskScreen(
     contactForActionDialog?.let { contact ->
         ContactActionDialog(
             contact = contact,
-            onNormalCall = {
-                contactForActionDialog = null
-                LauncherPreferences.dialPhoneNumber(context, contact.phoneNumber)
-            },
-            onWhatsAppVideoCall = {
-                contactForActionDialog = null
-                LauncherPreferences.openWhatsAppChat(context, contact.phoneNumber)
-            },
             onDismiss = {
                 contactForActionDialog = null
             }
@@ -361,7 +380,7 @@ private fun TalkButton(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (isTablet) 90.dp else 78.dp),
+            .height(if (isTablet) 84.dp else 72.dp),
         shape = RoundedCornerShape(22.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = TileAskBg,
@@ -375,12 +394,12 @@ private fun TalkButton(
         Icon(
             imageVector = Icons.Rounded.Mic,
             contentDescription = null,
-            modifier = Modifier.size(if (isTablet) 40.dp else 34.dp)
+            modifier = Modifier.size(if (isTablet) 38.dp else 32.dp)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = "TOCA Y HABLA",
-            fontSize = if (isTablet) 25.sp else 21.sp,
+            fontSize = if (isTablet) 24.sp else 20.sp,
             fontWeight = FontWeight.ExtraBold
         )
     }
@@ -394,19 +413,20 @@ private fun QuickQuestionsGrid(
 ) {
     val colors = JuntosTheme.colors
     val rows = remember(questions) { questions.chunked(2) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 rowItems.forEach { (label, query) ->
                     OutlinedButton(
                         onClick = { onQuestionClick(query) },
                         modifier = Modifier
                             .weight(1f)
-                            .height(if (isTablet) 64.dp else 56.dp),
-                        shape = RoundedCornerShape(16.dp),
+                            .height(if (isTablet) 58.dp else 50.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = colors.surface,
                             contentColor = colors.inkPrimary
@@ -415,7 +435,7 @@ private fun QuickQuestionsGrid(
                     ) {
                         Text(
                             text = label,
-                            fontSize = if (isTablet) 16.sp else 14.sp,
+                            fontSize = if (isTablet) 15.sp else 13.sp,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center,
                             maxLines = 2
@@ -449,7 +469,7 @@ private fun AnswerCard(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+                .padding(18.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column {
@@ -495,7 +515,7 @@ private fun AnswerCard(
                 }
 
                 if (!lastHeardQuestion.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "Has dicho: «$lastHeardQuestion»",
                         fontSize = 16.sp,
@@ -504,18 +524,18 @@ private fun AnswerCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
                     text = answerText,
-                    fontSize = if (isTablet) 25.sp else 21.sp,
-                    lineHeight = if (isTablet) 34.sp else 29.sp,
+                    fontSize = if (isTablet) 24.sp else 20.sp,
+                    lineHeight = if (isTablet) 32.sp else 28.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.inkPrimary
                 )
 
                 if (showVoiceSettingsHelp) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = StatusWarnBg,
@@ -552,7 +572,7 @@ private fun BackHomeBigButton(onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(68.dp),
+            .height(64.dp),
         shape = RoundedCornerShape(20.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary
@@ -572,26 +592,36 @@ private fun BackHomeBigButton(onClick: () -> Unit) {
     }
 }
 
+/**
+ * Motor local de reglas por palabras clave (sin internet ni IA externa).
+ */
 private fun evaluateLocalAskQuery(context: Context, rawQuery: String): LocalAskResult {
     val normalized = normalizeSpanish(rawQuery)
     val localeEs = Locale("es", "ES")
     val savedContacts = LauncherPreferences.getContacts(context)
 
-    val matchedContact = savedContacts
-        .sortedByDescending { it.name.length }
-        .firstOrNull { contact ->
-            val normalizedName = normalizeSpanish(contact.name)
-            normalizedName.isNotBlank() && normalized.contains(normalizedName)
-        }
-    if (matchedContact != null) {
-        return LocalAskResult(
-            answerText = "De acuerdo, te abro las opciones para hablar con ${matchedContact.name}.",
-            contactToDial = matchedContact
-        )
+    fun findMatchingContact(): FavoriteContact? {
+        return savedContacts
+            .sortedByDescending { it.name.length }
+            .firstOrNull { contact ->
+                val normalizedName = normalizeSpanish(contact.name)
+                normalizedName.isNotBlank() && normalized.contains(normalizedName)
+            }
     }
-    if (normalized.contains("llamar") || normalized.contains("llama") ||
-        normalized.contains("videollamada") || normalized.contains("whatsapp")
-    ) {
+
+    // 1. Si pide explícitamente llamar/videollamar, priorizamos la agenda
+    val asksToCall = normalized.contains("llamar") || normalized.contains("llama") ||
+            normalized.contains("videollamada") || normalized.contains("whatsapp") ||
+            normalized.contains("meet") || normalized.contains("telefono")
+
+    if (asksToCall) {
+        val matched = findMatchingContact()
+        if (matched != null) {
+            return LocalAskResult(
+                answerText = "De acuerdo, te abro las opciones para hablar con ${matched.name}.",
+                contactToDial = matched
+            )
+        }
         val examples = savedContacts.take(3).joinToString(", ") { "llamar a ${it.name}" }
         val hintText = if (examples.isNotBlank()) {
             "¿A quién quieres llamar? Puedes decir por ejemplo: $examples."
@@ -601,12 +631,58 @@ private fun evaluateLocalAskQuery(context: Context, rawQuery: String): LocalAskR
         return LocalAskResult(answerText = hintText)
     }
 
+    // 2. Abrir la radio
+    if (normalized.contains("radio") || normalized.contains("emisora")) {
+        return LocalAskResult(
+            answerText = "Abriendo la radio.",
+            navigateTo = LauncherDestination.Radio
+        )
+    }
+
+    // 3. Abrir cámara o linterna
+    if (normalized.contains("camara") || normalized.contains("linterna") ||
+        normalized.contains("hacer foto") || normalized.contains("hacer una foto") ||
+        normalized.contains("sacar foto") || normalized.contains("sacar una foto")
+    ) {
+        return LocalAskResult(
+            answerText = "Abriendo la cámara y la linterna.",
+            navigateTo = LauncherDestination.Camera
+        )
+    }
+
+    // 4. Abrir fotos / galería
+    if (normalized.contains("foto") || normalized.contains("galeria") ||
+        normalized.contains("imagen") || normalized.contains("recuerdo")
+    ) {
+        return LocalAskResult(
+            answerText = "Abriendo tus fotos.",
+            navigateTo = LauncherDestination.Photos
+        )
+    }
+
+    // 5. Consultar batería real de la tablet
+    if (normalized.contains("bateria") || normalized.contains("carga") ||
+        normalized.contains("pila")
+    ) {
+        return LocalAskResult(answerText = readBatteryStatusSentence(context))
+    }
+
+    // 6. Si dijo directamente el nombre de un contacto (ej. "Ana" o "Enfermero")
+    findMatchingContact()?.let { matched ->
+        return LocalAskResult(
+            answerText = "De acuerdo, te abro las opciones para hablar con ${matched.name}.",
+            contactToDial = matched
+        )
+    }
+
+    // 7. Hora actual
     if (normalized.contains("hora") || normalized.contains("reloj")) {
         val now = LocalDateTime.now()
         val timeText = now.format(DateTimeFormatter.ofPattern("HH:mm", localeEs))
         return LocalAskResult(answerText = "Son las $timeText.")
     }
 
+    // 8. Fecha y día actual
     if (normalized.contains("dia") || normalized.contains("fecha") ||
         normalized.contains("hoy") || normalized.contains("mes") ||
         normalized.contains("semana") || normalized.contains("ano")
@@ -618,6 +694,7 @@ private fun evaluateLocalAskQuery(context: Context, rawQuery: String): LocalAskR
         return LocalAskResult(answerText = "Hoy es $dateText.")
     }
 
+    // 9. Recordatorios de medicinas (solo si medicinesEnabled es true)
     if (normalized.contains("medicina") || normalized.contains("pastilla") ||
         normalized.contains("medicamento") || normalized.contains("toma")
     ) {
@@ -650,29 +727,55 @@ private fun evaluateLocalAskQuery(context: Context, rawQuery: String): LocalAskR
         )
     }
 
+    // 10. Ayuda / ejemplos
+    val sampleName = savedContacts.firstOrNull()?.name ?: "Ana"
     if (normalized.contains("puedo") || normalized.contains("pedir") ||
         normalized.contains("ayuda") || normalized.contains("ejemplo") ||
         normalized.contains("hacer")
     ) {
-        val sampleName = savedContacts.firstOrNull()?.name ?: "Ana"
         val medHint = if (LauncherPreferences.isMedicinesEnabled(context)) {
             "• «¿Tengo medicinas?»\n"
         } else {
             ""
         }
         return LocalAskResult(
-            answerText = "Puedes preguntarme cosas sencillas como:\n" +
-                    "• «¿Qué hora es?»\n" +
-                    "• «¿Qué día es hoy?»\n" +
+            answerText = "Puedes pedirme cosas como:\n" +
+                    "• «¿Qué hora es?» o «¿Qué día es hoy?»\n" +
+                    "• «¿Cuánta batería queda?»\n" +
+                    "• «Pon la radio», «Abre fotos» o «Abre la cámara»\n" +
                     "• «Llamar a $sampleName» o «Videollamada a $sampleName»\n" +
                     medHint
         )
     }
 
-    val sampleName = savedContacts.firstOrNull()?.name ?: "Ana"
+    // 11. Respuesta por defecto
     return LocalAskResult(
-        answerText = "No estoy seguro de cómo ayudarte con eso. Prueba a preguntarme qué hora es, qué día es hoy, o dime: llamar a $sampleName."
+        answerText = "No estoy seguro de cómo ayudarte con eso. Prueba a decirme: qué hora es, cuánta batería queda, pon la radio, abre fotos, o llamar a $sampleName."
     )
+}
+
+private fun readBatteryStatusSentence(context: Context): String {
+    val batteryIntent = try {
+        context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    } catch (_: Exception) {
+        null
+    }
+    val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    if (level < 0 || scale <= 0) {
+        return "No he podido comprobar el nivel de batería en este momento."
+    }
+
+    val percentage = ((level * 100f) / scale).toInt().coerceIn(0, 100)
+    val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+    val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+
+    return when {
+        isCharging -> "La tablet tiene un $percentage por ciento de batería y se está cargando."
+        percentage <= 20 -> "Queda un $percentage por ciento de batería. Conviene poner a cargar la tablet."
+        else -> "Queda un $percentage por ciento de batería."
+    }
 }
 
 private fun normalizeSpanish(input: String): String {

@@ -1,5 +1,6 @@
 package com.nayarabastida.juntoslauncher
 
+import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
@@ -43,7 +44,8 @@ import com.nayarabastida.juntoslauncher.ui.theme.TileRadioInk
 /**
  * Contacto utilizado en la pantalla principal (si [isFavorite] es true)
  * y en la agenda completa de LLAMAR.
- * Para añadir una foto real en res/drawable, basta con asignar su id en [photoRes].
+ * Soporta sincronización con la agenda del sistema ([systemContactId], [systemPhotoUri])
+ * y foto personalizada guardada localmente en filesDir ([customPhotoPath]).
  */
 data class FavoriteContact(
     val id: String,
@@ -53,7 +55,19 @@ data class FavoriteContact(
     val avatarInk: Color,
     val relation: String = "",
     val isFavorite: Boolean = false,
+    val systemContactId: Long? = null,
+    val systemPhotoUri: String? = null,
+    val customPhotoPath: String? = null,
     @DrawableRes val photoRes: Int? = null
+)
+
+/**
+ * Imagen local de la galería del dispositivo cargada automáticamente vía MediaStore.
+ */
+data class DevicePhotoItem(
+    val id: Long,
+    val uri: Uri,
+    val displayName: String
 )
 
 /**
@@ -67,7 +81,6 @@ data class MedicineReminder(
     val note: String = "",
     val isEnabled: Boolean = true
 ) {
-    /** Hora formateada en 24 horas (ej. "09:05"). */
     fun formattedTime(): String = String.format("%02d:%02d", hour, minute)
 }
 
@@ -92,7 +105,7 @@ data class InstalledAppInfo(
 )
 
 /**
- * Elemento de ejemplo para la galería local de FOTOS (sin internet).
+ * Elemento de respaldo para FOTOS cuando no hay imágenes o permiso concedido.
  */
 data class LocalPhotoItem(
     val id: String,
@@ -119,7 +132,7 @@ data class LauncherSection(
 )
 
 /**
- * Destinos de navegación completos en la Fase 3.
+ * Destinos de navegación de JuntosLauncher.
  */
 sealed interface LauncherDestination {
     data object Home : LauncherDestination
@@ -134,14 +147,10 @@ sealed interface LauncherDestination {
 }
 
 /**
- * Datos locales iniciales (100 % offline).
- * Cuando aún no hay contactos o emisoras guardadas en SharedPreferences, se carga esta lista por defecto.
+ * Datos locales iniciales de respaldo (100 % offline).
  */
 object LauncherSampleData {
 
-    /**
-     * Paleta de colores de alto contraste para asignar automáticamente a nuevos contactos.
-     */
     val contactAvatarPalette: List<Pair<Color, Color>> = listOf(
         AvatarAnaBg to AvatarAnaInk,
         AvatarMirellaBg to AvatarMirellaInk,
@@ -151,9 +160,6 @@ object LauncherSampleData {
         Color(0xFFE1F5F2) to Color(0xFF0E4F46)
     )
 
-    /**
-     * Los 3 contactos favoritos iniciales de la pantalla principal.
-     */
     val favoriteContacts = listOf(
         FavoriteContact(
             id = "ana",
@@ -184,9 +190,6 @@ object LauncherSampleData {
         )
     )
 
-    /**
-     * Lista inicial completa por defecto (favoritos + otros contactos útiles para la agenda).
-     */
     val phoneBookContacts = favoriteContacts + listOf(
         FavoriteContact(
             id = "carmen",
@@ -217,9 +220,6 @@ object LauncherSampleData {
         )
     )
 
-    /**
-     * Emisoras españolas conocidas precargadas por defecto (editables desde Administración).
-     */
     val defaultRadioStations = listOf(
         RadioStation(
             id = "rne_1",

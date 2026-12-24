@@ -47,7 +47,6 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(LauncherPreferences.isHighContrastEnabled(context))
             }
 
-            // Si los ajustes cambian o se reanuda la app, mantenemos el tema sincronizado
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
@@ -148,7 +147,8 @@ fun JuntosLauncherApp(
 
         is LauncherDestination.Ask -> {
             AskScreen(
-                onBackHome = { currentDestination = LauncherDestination.Home }
+                onBackHome = { currentDestination = LauncherDestination.Home },
+                onNavigateToSection = { target -> currentDestination = target }
             )
         }
 
