@@ -13,9 +13,13 @@
 
 ## Motivación e idea del proyecto
 
-Los lanzadores convencionales de Android suelen estar llenos de iconos pequeños, carpetas, notificaciones y gestos complejos que generan frustración o errores accidentales en adultos mayores.
+Nació para ayudar a una persona mayor cercana a videollamar a los suyos y jugar a sus juegos de siempre.
+
+Los lanzadores convencionales de Android suelen estar llenos de iconos pequeños, carpetas, notificaciones y gestos complejos que generan frustración o errores accidentales en los mayores.
 
 **JuntosLauncher** sustituye la pantalla de inicio del sistema por un entorno predecible, legible y tranquilo, pensado especialmente para funcionar en una tablet **RUSHAR M623-EEA (10.6", Android 16, 4G LTE, Wi-Fi y Google Play)** y adaptable también a teléfonos Android en orientación vertical u horizontal.
+
+La idea y las decisiones son mías; el código se ha generado con ayuda de Google AI Studio. Lo comparto por si le sirve a alguien en una situación parecida.
 
 ---
 
